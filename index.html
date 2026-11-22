@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20260828w";
+        var BUILD = "20260828x";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -249,6 +249,9 @@
                 ? ["24 שעות"]
                 : ["בוקר", "ערב", "לילה"];
             }
+
+            if (typeof window._syncZiraWeekend === "function")
+              window._syncZiraWeekend();
 
             if (typeof window.initSchedule === "function")
               window.initSchedule();
@@ -863,6 +866,14 @@
               window.renderSwapRequestsManager();
           });
 
+          // חמשוש בזירה כברירת מחדל (ריק = פעיל)
+          onValue(ref(db, "ziraKhamshushDefault"), (snapshot) => {
+            window.ziraKhamshushDefault = snapshot.exists() ? snapshot.val() !== false : true;
+            if (typeof window._syncZiraWeekend === "function") window._syncZiraWeekend();
+            if (typeof window.renderTable === "function" && window.currentSchedule)
+              window.renderTable(window.currentSchedule, window.currentNotesLog);
+          });
+
           // אילו פאנלים מוסתרים מהעובדים — נקבע ע"י המנהל בהגדרות
           onValue(ref(db, "workerHiddenPanels"), (snapshot) => {
             window.workerHiddenPanels = snapshot.exists() ? snapshot.val() || {} : {};
@@ -915,7 +926,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20260828w" />
+    <link rel="stylesheet" href="style.css?v=20260828x" />
   </head>
   <body>
     <div
@@ -1416,6 +1427,7 @@
               <button class="tb-icon" style="--tb-accent: var(--md-primary)" onclick="window.generate(true)" data-tip="השלם חוסרים בלוח">🧩</button>
               <button class="tb-icon" style="--tb-accent: var(--md-secondary)" onclick="window.generate(false)" data-tip="צור לוח מחדש (דורס)">🔄</button>
               <button class="tb-icon tb-keep-mobile" id="eveningToggleBtn" style="--tb-accent: #b45309" onclick="window.toggleEveningShift()" data-tip="מזער את משמרת ערב לשבוע הזה">🌆<span class="tb-label">ערב</span></button>
+              <button class="tb-icon tb-keep-mobile" id="khamshushToggleBtn" style="--tb-accent: #15803d" onclick="window.toggleZiraKhamshush()" data-tip='סופ"ש זירה = חמשוש'>🏕️<span class="tb-label">חמשוש</span></button>
               <button class="tb-icon tb-keep-mobile" style="--tb-accent: #475569" onclick="window.openNoScheduleDialog()" data-tip="מי לא נכנס לשיבוץ האוטומטי (למשל נחפפים)">🚫<span class="tb-label">לא לשבץ</span></button>
               <button class="tb-icon tb-keep-mobile" style="--tb-accent: #9333ea" onclick="window.openSpecialStatusModal()" data-tip="סטטוס מיוחד (חופש/מחלה/לימודים)">🚩<span class="tb-label">סטטוס</span></button>
               <button class="tb-icon" style="--tb-accent: #0d9488" onclick="window.suggestWeekendClosers()" data-tip="הצע סוגרי סופ&quot;ש (מי לא סגר הכי הרבה זמן)">🏖️</button>
@@ -2833,6 +2845,21 @@
               </button>
             </div>
             <div id="holidayCalendarList"></div>
+          </div>
+
+          <div
+            class="card-paper manager-only"
+            id="khamshushWrapper"
+            style="border-left: 4px solid #15803d; margin-top: 20px"
+          >
+            <h3 style="color: #15803d; margin-top: 0">🏕️ סופ"ש בזירה</h3>
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer">
+              <input type="checkbox" id="khamshushDefaultCb" style="width: 18px; height: 18px" checked onchange="window.setZiraKhamshushDefault(this.checked)" />
+              <span>חמשוש כברירת מחדל — צוות סופ"ש הזירה נכנס בחמישי לילה</span>
+            </label>
+            <p style="font-size: 0.82rem; color: var(--md-text-secondary); margin: 8px 0 0">
+              לביטול לשבוע מסוים בלבד — כפתור 🏕️ "חמשוש" בסרגל הלוח (גם בטלפון).
+            </p>
           </div>
 
           <div
@@ -5287,6 +5314,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20260828w"></script>
+    <script src="script.js?v=20260828x"></script>
   </body>
 </html>

@@ -1145,6 +1145,60 @@
         "שבת-לילה",
       ];
 
+      // ===== "חמשוש" בזירה: סופ"ש הזירה מתחיל בחמישי לילה (כמו מת"ל) =====
+      // פעיל תמיד כברירת מחדל (ziraKhamshushDefault בענן, ריק = פעיל). אפשר
+      // לבטל לשבוע מסוים (currentSchedule.ziraKhamshush=false) או לכל השבועות.
+      // המערך weekendShiftsZira מעודכן במקום, כך שכל הקוד שמשתמש בו (שיבוץ
+      // אוטומטי, היסטוריית סופ"ש, החלפות) מקבל את הבלוק הנכון בלי שינוי.
+      window.ziraKhamshushDefault = window.ziraKhamshushDefault !== false;
+      window._isZiraKhamshush = function () {
+        if (window.isEmergencyMode) return false;
+        const w = window.currentSchedule && window.currentSchedule.ziraKhamshush;
+        if (w === true || w === false) return w;
+        return window.ziraKhamshushDefault !== false;
+      };
+      window._syncZiraWeekend = function () {
+        const want = window._isZiraKhamshush();
+        const has = weekendShiftsZira[0] === "חמישי-לילה";
+        if (want && !has) weekendShiftsZira.unshift("חמישי-לילה");
+        else if (!want && has) weekendShiftsZira.shift();
+        const btn = document.getElementById("khamshushToggleBtn");
+        if (btn) {
+          btn.classList.toggle("tb-on", want);
+          btn.setAttribute(
+            "data-tip",
+            want
+              ? 'סופ"ש זירה = חמשוש (מחמישי לילה) — לחץ לבטל לשבוע הזה'
+              : 'סופ"ש זירה רגיל (שישי–שבת) — לחץ להפעיל חמשוש לשבוע הזה',
+          );
+        }
+        const cb = document.getElementById("khamshushDefaultCb");
+        if (cb) cb.checked = window.ziraKhamshushDefault !== false;
+      };
+      window.toggleZiraKhamshush = function () {
+        if (!window.currentSchedule) return;
+        const next = !window._isZiraKhamshush();
+        // אם החזרנו למצב ברירת המחדל — לא שומרים חריגה לשבוע
+        if (next === (window.ziraKhamshushDefault !== false)) delete window.currentSchedule.ziraKhamshush;
+        else window.currentSchedule.ziraKhamshush = next;
+        window._syncZiraWeekend();
+        window.triggerUnsavedChanges();
+        if (typeof window.renderTable === "function")
+          window.renderTable(window.currentSchedule, window.currentNotesLog);
+        window.toast(
+          next
+            ? '🏕️ חמשוש הופעל לשבוע הזה — צוות סופ"ש הזירה נכנס בחמישי לילה.\nאם השבוע כבר שובץ, הרץ שיבוץ מחדש או שבץ ידנית את חמישי לילה.'
+            : '🏕️ חמשוש בוטל לשבוע הזה — סופ"ש הזירה רגיל (שישי–שבת).',
+        );
+      };
+      window.setZiraKhamshushDefault = function (on) {
+        window.ziraKhamshushDefault = !!on;
+        if (typeof window.saveToCloud === "function")
+          window.saveToCloud("ziraKhamshushDefault", !!on, { silent: true });
+        window._syncZiraWeekend();
+        window.toast(on ? '✅ חמשוש בזירה פעיל כברירת מחדל לכל השבועות.' : 'חמשוש בזירה כבוי כברירת מחדל — סופ"ש רגיל.');
+      };
+
       let defaultRoleTypes = ["קבינט בכיר", "קבע", "מילואים", "טכנאי", "נחפף"];
       window.roleTypes =
         JSON.parse(localStorage.getItem("shift_roles_v48")) || defaultRoleTypes;
@@ -7133,7 +7187,38 @@ ${assigned.join("\n")}
       window.weekendSwapRequests = window.weekendSwapRequests || {};
 
       window.requestWeekendSwap = async function (idx) {
-        const item = (window._myUpcomingClosuresResults || [])[idx];
+        return window._requestWeekendSwapItem((window._myUpcomingClosuresResults || [])[idx]);
+      };
+      // כל משמרות הסופ"ש של העובד בשבוע המוצג (בלוק מת"ל/זירה), או null
+      window._myWeekendBlock = function (empId, data) {
+        const sched = data || window.currentSchedule || {};
+        const slots = [];
+        [
+          { loc: LOC_MATAL, shifts: weekendShiftsMATAL },
+          { loc: LOC_ZIRA, shifts: weekendShiftsZira },
+        ].forEach(({ loc, shifts }) =>
+          shifts.forEach((sk) => {
+            const [d, sh] = sk.split("-");
+            const arr = sched[`${d}-${sh}`] && sched[`${d}-${sh}`][loc];
+            if (arr && arr.find((e) => String(e.id) === String(empId))) slots.push({ day: d, shift: sh, loc });
+          }),
+        );
+        // סגירת סופ"ש = משובץ בשישי או בשבת (חמישי לילה לבד אינו סגירה)
+        if (!slots.some((x) => x.day === "שישי" || x.day === "שבת")) return null;
+        return slots;
+      };
+      window.requestWeekendSwapThisWeek = function () {
+        const me = window.loggedInWorker || window.loggedInUser;
+        if (!me) return;
+        const slots = window._myWeekendBlock(me.id);
+        if (!slots) { window.toast('את/ה לא סוגר/ת סופ"ש השבוע.'); return; }
+        return window._requestWeekendSwapItem({
+          weekKey: window.currentSelectedWeek,
+          weekLabel: window.formatWeekString(window.getSunday(window.currentWeekOffset || 0)),
+          slots,
+        });
+      };
+      window._requestWeekendSwapItem = async function (item) {
         if (!item) return;
         const me = window.loggedInWorker || window.loggedInUser;
         if (!me || me.id == null) { window.toast("לא מזוהה עובד מחובר."); return; }
@@ -7237,6 +7322,11 @@ ${assigned.join("\n")}
         const me = window.loggedInWorker || window.loggedInUser;
         if (!me || me.id == null) { window.toast("לא מזוהה עובד מחובר."); return; }
         const data = window.currentSchedule || {};
+        const _isWkSlot = (d, sh, l) =>
+          (l === LOC_MATAL ? weekendShiftsMATAL : weekendShiftsZira).includes(`${d}-${sh}`);
+        // משמרת שהיא חלק מסגירת סופ"ש — מחליפים את כל הסופ"ש, לא משמרת בודדת
+        if (_isWkSlot(day, shift, loc) && window._myWeekendBlock(me.id, data))
+          return window.requestWeekendSwapThisWeek();
         const shiftsToCheck = [...(window.currentShifts || ["בוקר", "ערב", "לילה"])];
         if ((data.matalUnderstaff || window.isEmergencyMode) && !shiftsToCheck.includes("24 שעות"))
           shiftsToCheck.push("24 שעות");
@@ -7251,7 +7341,9 @@ ${assigned.join("\n")}
                 if (arr && arr.find((x) => String(x.id) === String(e.id))) found = { shift: s, loc: l };
               }),
             );
-            if (found) candidates.push({ emp: e, shift: found.shift, loc: found.loc });
+            // לא מציעים להחליף עם משמרת שהיא חלק מבלוק סופ"ש של מישהו אחר
+            if (found && !_isWkSlot(day, found.shift, found.loc))
+              candidates.push({ emp: e, shift: found.shift, loc: found.loc });
           });
         if (candidates.length === 0) { window.toast(`אין עובדים אחרים משובצים ביום ${day} להחלפה.`); return; }
         const target = await window.choiceDialog({
@@ -7817,6 +7909,11 @@ ${assigned.join("\n")}
         )
           shiftsToCheck.push("24 שעות");
         let rows = "";
+        // סגירת סופ"ש — מוצגת כיחידה אחת ("סגירת שבת") עם כפתור החלפה אחד
+        const _wkBlock = window._myWeekendBlock(me.id, data);
+        const _wkDays = _wkBlock ? [...new Set(_wkBlock.map((x) => x.day))] : [];
+        const _wkFirstDay = _wkDays.length ? days.find((x) => _wkDays.includes(x)) : null;
+        const _wkLocs = _wkBlock ? [...new Set(_wkBlock.map((x) => window.getLocName(x.loc)))].join("/") : "";
         days.forEach((d, i) => {
           const cd = new Date(weekSun);
           cd.setDate(cd.getDate() + i);
@@ -7883,9 +7980,21 @@ ${assigned.join("\n")}
             new Date().toDateString() === cd.toDateString()
               ? "background:rgba(25,118,210,0.08);"
               : "";
-          const _swapBtn = foundShift
+          let _swapBtn = foundShift
             ? `<button class="btn btn-outlined" style="margin-right:10px; padding:2px 10px; font-size:0.72rem;" onclick="window.requestShiftSwap('${d}','${foundShift}','${(foundLoc || "").replace(/"/g, "&quot;")}')" title="בקשת החלפת משמרת (באישור המנהל)">🔄 החלף</button>`
             : "";
+          const _inWk = _wkBlock && _wkBlock.some((x) => x.day === d && x.shift === foundShift && x.loc === foundLoc);
+          if (_inWk) {
+            val = d === "חמישי"
+              ? `🏕️ סגירת שבת · ${_wkLocs} <small style="font-weight:normal;">(נכנס/ת חמישי לילה)</small>`
+              : `🏕️ סגירת שבת · ${_wkLocs}`;
+            color = "#7c3aed";
+            reliefHtml = d === "שבת" ? reliefHtml : "";
+            _swapBtn =
+              d === _wkFirstDay && window.roleCan(me.type, "canSwapWeekend")
+                ? `<button class="btn btn-outlined" style="margin-right:10px; padding:2px 10px; font-size:0.72rem;" onclick="window.requestWeekendSwapThisWeek()" title='החלפת כל הסופ"ש (באישור המנהל)'>🔄 החלף סופ"ש</button>`
+                : "";
+          }
           rows += `<tr style="border-bottom:1px solid var(--md-divider); ${isTodayRow}">
             <td style="padding:10px;"><b style="font-size:1.05rem;">${d}</b> <small style="color:var(--md-text-secondary);">${dateStr}</small></td>
             <td style="padding:10px; color:${color}; font-weight:bold;">${val}${_swapBtn}${reliefHtml}</td>
@@ -13412,6 +13521,7 @@ ${assigned.join("\n")}
           window._updateUnsavedIndicator();
         if (typeof window.renderOpsKpiBar === "function") window.renderOpsKpiBar();
         if (typeof window._syncEveningBtn === "function") window._syncEveningBtn();
+        if (typeof window._syncZiraWeekend === "function") window._syncZiraWeekend();
         // אם המנהל אישר את כל השיבוץ ("בדוק שיבוץ מלא" — כולם אושרו והלוח לא
         // השתנה מאז) — לא מציגים יותר את סימוני האזהרה (⚠️) על הלוח.
         const _suppressWarns =
