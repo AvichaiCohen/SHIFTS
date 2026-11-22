@@ -4561,6 +4561,18 @@ ${assigned.join("\n")}
         return window.isBlockedBySpecialOnDate(empId, key);
       };
 
+      // עבד/ה בליל שבת (או 24ש בשבת) של השבוע הקודם → "night" / "h24" / null.
+      // נחפף שסגר סופ"ש מלא פטור (הוא עושה בוקר זירה בראשון בכוונה).
+      window._prevSatNightKind = function (emp) {
+        const ps = window._prevSatNight;
+        if (!emp || !ps || ps.weekKey !== window.currentSelectedWeek) return null;
+        if (emp.type === "נחפף" && emp.workedLastWeekend) return null;
+        const id = String(emp.id);
+        if (ps.night && ps.night.has(id)) return "night";
+        if (ps.h24 && ps.h24.has(id)) return "h24";
+        return null;
+      };
+
       // בדיקת בעיות/התנגשויות שיבוץ לעובד ביום/משמרת נתונים (מנוחה אחרי לילה, אילוצים, זמינות וכו')
       // מוחזרת רשימת מחרוזות אזהרה — ריקה אם הכל תקין. משמש גם ב-drop (אזהרה לפני שיבוץ) וגם בתצוגה (סימון ⚠️)
       window._getAssignmentWarnings = function (emp, day, shift) {
@@ -4610,7 +4622,17 @@ ${assigned.join("\n")}
             warnings.push(`עבד/ה משמרת 24 שעות ביום ${prevDay} — נדרשת מנוחה`);
         }
 
-        if (
+        // ראשון: קודם בודקים את המשמרת בפועל בשבת שעברה (גם אם שונתה אחרי
+        // שהשבוע הזה נבנה), ורק אחר כך את דגל "עבד סופ"ש"
+        const _psn = !_restExempt && day === "ראשון" && !window.isOffDay(day)
+          ? window._prevSatNightKind(emp) : null;
+        if (_psn)
+          warnings.push(
+            _psn === "night"
+              ? "עבד/ה משמרת לילה בשבת (בשבוע הקודם) — נדרשת מנוחה"
+              : "עבד/ה משמרת 24 שעות בשבת (בשבוע הקודם) — נדרשת מנוחה",
+          );
+        else if (
           !_restExempt &&
           day === "ראשון" &&
           emp.workedLastWeekend &&
@@ -6199,6 +6221,18 @@ ${assigned.join("\n")}
                 );
               if (workedPrev24) {
                 resting.push({ emp, reason: "אחרי 24ש", icon: "😴" });
+                return;
+              }
+            }
+            // ראשון: ליל שבת של השבוע הקודם (המשמרת בפועל) — לפני "אחרי שבת"
+            if (dIdx === 0) {
+              const _psn = window._prevSatNightKind(emp);
+              if (_psn) {
+                resting.push(
+                  _psn === "night"
+                    ? { emp, reason: "אחרי לילה", icon: "🌙" }
+                    : { emp, reason: "אחרי 24ש", icon: "😴" },
+                );
                 return;
               }
             }
@@ -10368,6 +10402,9 @@ ${assigned.join("\n")}
             });
           });
 
+          // ראשון: ליל שבת של השבוע הקודם
+          if (!assignedToday && !onVacation && selectedDay === "ראשון" && window._prevSatNightKind(emp))
+            chips.push({ cls: "night", txt: "🌙 אחרי לילה (שבת)" });
           // אחרי לילה: עבד/ה משמרת לילה אתמול (באותו שבוע) ולא משובץ/ת היום
           if (!assignedToday && !onVacation && _prevDay) {
             baseLocs.forEach((loc) => {
@@ -12660,7 +12697,14 @@ ${assigned.join("\n")}
               let isNachpafPostWeekend =
                 day === "ראשון" && emp.workedLastWeekend && emp.type === "נחפף";
 
-              if (
+              const _psnA = dIdx === 0 ? window._prevSatNightKind(emp) : null;
+              if (_psnA)
+                restingToday.push(
+                  _psnA === "night"
+                    ? { emp, reason: "אחרי לילה", icon: "🌙" }
+                    : { emp, reason: "אחרי 24ש", icon: "😴" },
+                );
+              else if (
                 day === "ראשון" &&
                 emp.workedLastWeekend &&
                 !isNachpafPostWeekend

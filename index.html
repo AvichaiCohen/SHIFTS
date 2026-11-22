@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20260828v";
+        var BUILD = "20260828w";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -163,6 +163,7 @@
       };
 
       let currentUnsubscribe = null;
+      let prevSatUnsubs = [];
 
       authReady.then(() => {
         onValue(ref(db, "staffMaster"), (snapshot) => {
@@ -185,6 +186,40 @@
           currentUnsubscribe();
           currentUnsubscribe = null;
         }
+
+        // מי עבד בליל שבת של השבוע הקודם — מאזין חי, כך ששינוי בשבת שעברה
+        // מתעדכן מיד ב"אחרי לילה" של ראשון ובאזהרות השיבוץ של השבוע הזה
+        prevSatUnsubs.forEach((u) => { try { u(); } catch (e) {} });
+        prevSatUnsubs = [];
+        window._prevSatNight = { weekKey, night: new Set(), h24: new Set() };
+        try {
+          const _sun = window.weekKeyToSunday(weekKey);
+          if (_sun) {
+            const _prevSun = new Date(_sun);
+            _prevSun.setDate(_prevSun.getDate() - 7);
+            const _prevKey = window.getWeekDbKey(_prevSun);
+            [["night", "שבת-לילה"], ["h24", "שבת-24 שעות"]].forEach(([kind, slot]) => {
+              prevSatUnsubs.push(
+                onValue(ref(db, "schedules/" + _prevKey + "/" + slot), (snap) => {
+                  if (!window._prevSatNight || window._prevSatNight.weekKey !== weekKey) return;
+                  const ids = new Set();
+                  const v = snap.exists() ? snap.val() || {} : {};
+                  Object.keys(v).forEach((loc) => {
+                    const arr = Array.isArray(v[loc]) ? v[loc] : Object.values(v[loc] || {});
+                    arr.forEach((e) => { if (e && e.id != null) ids.add(String(e.id)); });
+                  });
+                  window._prevSatNight[kind] = ids;
+                  if (
+                    window.currentSelectedWeek === weekKey &&
+                    window.currentSchedule && window.currentSchedule.staff &&
+                    typeof window.recomputeNotesFromSchedule === "function"
+                  )
+                    window.recomputeNotesFromSchedule();
+                }),
+              );
+            });
+          }
+        } catch (e) {}
 
         currentUnsubscribe = onValue(
           ref(db, "schedules/" + weekKey),
@@ -880,7 +915,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20260828v" />
+    <link rel="stylesheet" href="style.css?v=20260828w" />
   </head>
   <body>
     <div
@@ -5252,6 +5287,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20260828v"></script>
+    <script src="script.js?v=20260828w"></script>
   </body>
 </html>
