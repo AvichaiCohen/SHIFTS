@@ -4117,6 +4117,114 @@ ${assigned.join("\n")}
         );
       };
 
+      // ===== 🔍 חיפוש משמרת — לפי תאריך, סוג משמרת ומיקום (כל שבוע, גם עבר) =====
+      window.openShiftSearch = function () {
+        const today = new Date();
+        const tKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+        let ov = document.getElementById("shiftSearchOverlay");
+        if (ov) ov.remove();
+        ov = document.createElement("div");
+        ov.id = "shiftSearchOverlay";
+        ov.className = "app-dialog-overlay";
+        ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+        const last = window._shiftSearchLast || {};
+        const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
+        ov.innerHTML = `<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:560px;">
+          <h3>🔍 חיפוש משמרת</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <input type="date" id="ssDate" value="${last.date || tKey}" style="flex:1 1 140px; padding:8px; border-radius:8px; border:1px solid var(--md-divider);">
+            <select id="ssShift" style="flex:1 1 110px; padding:8px; border-radius:8px;">
+              ${opt("", "כל המשמרות", last.shift || "")}${opt("בוקר", "☀️ בוקר", last.shift)}${opt("ערב", "🌆 ערב", last.shift)}${opt("לילה", "🌙 לילה", last.shift)}${opt("24 שעות", "🕐 24 שעות", last.shift)}
+            </select>
+            <select id="ssLoc" style="flex:1 1 110px; padding:8px; border-radius:8px;">
+              ${opt("", "כל המיקומים", last.loc || "")}${opt(LOC_ZIRA, "זירה", last.loc)}${opt(LOC_MATAL, 'מת"ל', last.loc)}
+            </select>
+            <button class="btn btn-contained" style="flex:0 0 auto;" onclick="window.runShiftSearch()">חפש</button>
+          </div>
+          <div id="ssResult" class="gv-list" style="max-height:55vh; overflow-y:auto;"></div>
+          <div class="app-dialog-actions"><button class="btn btn-outlined" onclick="document.getElementById('shiftSearchOverlay').remove()">סגור</button></div>
+        </div>`;
+        document.body.appendChild(ov);
+        ["ssDate", "ssShift", "ssLoc"].forEach((id) =>
+          document.getElementById(id).addEventListener("change", () => window.runShiftSearch()),
+        );
+        window.runShiftSearch();
+      };
+
+      window.runShiftSearch = async function () {
+        const out = document.getElementById("ssResult");
+        if (!out) return;
+        const dateVal = document.getElementById("ssDate").value;
+        const shiftF = document.getElementById("ssShift").value;
+        const locF = document.getElementById("ssLoc").value;
+        window._shiftSearchLast = { date: dateVal, shift: shiftF, loc: locF };
+        if (!dateVal) { out.innerHTML = "<p style='color:var(--md-text-secondary);'>בחר תאריך.</p>"; return; }
+        const [y, m, dd] = dateVal.split("-").map(Number);
+        const dObj = new Date(y, m - 1, dd);
+        const day = days[dObj.getDay()];
+        const sun = new Date(dObj);
+        sun.setDate(sun.getDate() - sun.getDay());
+        const wk = window.getWeekDbKey(sun);
+        let sched = null;
+        if (wk === window.currentSelectedWeek) sched = window.currentSchedule;
+        else {
+          out.innerHTML = "<p style='color:var(--md-text-secondary);'>טוען מהענן...</p>";
+          const fb = window._fbImports;
+          try {
+            const snap = await fb.get(fb.ref(window._firebaseDb, "schedules/" + wk));
+            sched = snap.exists() ? snap.val() : null;
+          } catch (e) {
+            out.innerHTML = `<p style="color:var(--md-error);">שגיאה בטעינה: ${window.escapeHtml(e.message || String(e))}</p>`;
+            return;
+          }
+        }
+        const fDate = `${dd}.${m}.${y}`;
+        if (!sched) {
+          out.innerHTML = `<p style="color:var(--md-text-secondary); text-align:center; padding:12px;">אין לוח שמור לשבוע של ${fDate}.</p>`;
+          return;
+        }
+        const shifts = shiftF ? [shiftF] : ["בוקר", "ערב", "לילה", "24 שעות"];
+        const locs = locF ? [locF] : [LOC_ZIRA, LOC_MATAL];
+        const ach = sched.achmash || {};
+        let html = `<div style="font-weight:bold; margin-bottom:6px;">📅 יום ${day} · ${fDate}${sched.isPublished === false ? ' <small style="color:var(--md-warning);">(שבוע לא מפורסם)</small>' : ""}</div>`;
+        const note = sched.dailyNotes && sched.dailyNotes[day];
+        if (note) html += `<div style="background:#ffedd5; color:#9a3412; border-radius:8px; padding:6px 10px; margin-bottom:8px; font-size:0.85rem;">📝 ${window.escapeHtml(note)}</div>`;
+        let found = 0;
+        shifts.forEach((sh) =>
+          locs.forEach((loc) => {
+            const arr = (sched[`${day}-${sh}`] && sched[`${day}-${sh}`][loc]) || [];
+            const list = Array.isArray(arr) ? arr.filter(Boolean) : Object.values(arr).filter(Boolean);
+            // בלי פילטר — מציגים רק משמרות שיש בהן מישהו
+            if (!list.length && (!shiftF || !locF)) return;
+            found++;
+            const achId = ach[`${day}-${sh}-${loc}`];
+            const names = list.length
+              ? list
+                  .map((e) => {
+                    const nm = window.escapeHtml(window._currentNameOf ? window._currentNameOf(e) : e.name || "");
+                    return `<span style="display:inline-block; background:var(--md-bg); border:1px solid var(--md-divider); border-radius:999px; padding:2px 10px; margin:2px; font-size:0.85rem;">${String(achId) === String(e.id) ? "👑 " : ""}${nm}${e.type ? ` <small style="color:var(--md-text-secondary);">${window.escapeHtml(e.type)}</small>` : ""}${e.note ? ` <small style="color:#ea580c;">(${window.escapeHtml(e.note)})</small>` : ""}</span>`;
+                  })
+                  .join("")
+              : `<i style="color:var(--md-error);">אף אחד לא משובץ</i>`;
+            const time = window.getShiftTime ? window.getShiftTime(loc, sh) : "";
+            html += `<div class="gv-row" style="cursor:default; display:block;">
+              <div style="font-weight:bold; margin-bottom:4px;">${sh} · ${window.escapeHtml(window.getLocName(loc))}${time ? ` <small style="color:var(--md-text-secondary); font-weight:normal;">${window.escapeHtml(time)}</small>` : ""} <small style="color:var(--md-text-secondary); font-weight:normal;">(${list.length})</small></div>
+              <div>${names}</div>
+            </div>`;
+          }),
+        );
+        if (!found) html += `<p style="color:var(--md-text-secondary); text-align:center; padding:12px;">אין שיבוצים בתאריך הזה${shiftF ? " במשמרת " + shiftF : ""}${locF ? " ב" + window.escapeHtml(locF) : ""}.</p>`;
+        // מי בחופש/סטטוס מיוחד באותו תאריך
+        const off = (window.specialStatuses || []).filter(
+          (sp) => sp.startDate && sp.startDate <= dateVal && dateVal <= (sp.endDate || sp.startDate),
+        );
+        if (off.length)
+          html += `<div style="margin-top:8px; font-size:0.85rem; color:var(--md-text-secondary);">🚩 בסטטוס באותו יום: ${off
+            .map((sp) => `${window.escapeHtml(sp.empName || "")} (${window.escapeHtml(window.specStatusLabel ? window.specStatusLabel(sp) : sp.status || "")})`)
+            .join(" · ")}</div>`;
+        out.innerHTML = html;
+      };
+
       // ===== "🚫 לא לשבץ" — רשימת עובדים שהשיבוץ האוטומטי מדלג עליהם =====
       window.openNoScheduleDialog = function () {
         if (window.currentUserRole !== "superAdmin" && window.currentUserRole !== "subManager") {
