@@ -1981,3 +1981,47 @@
       body.worker-view [data-widget-key].worker-hidden {
         display: none !important;
       }
+
+      /* מיון וסינון לטבלאות עמוד המשימות */
+      .tbl-tools {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 4px 0 8px;
+      }
+      .tbl-tools input[type="search"],
+      .tbl-tools select {
+        flex: 1 1 140px;
+        min-width: 0;
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--md-divider);
+        font-size: 0.85rem;
+        background: var(--md-surface, #fff);
+        color: inherit;
+      }
+      .tbl-tools .tt-flag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.82rem;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .tbl-tools .tt-dir {
+        padding: 4px 10px;
+        font-size: 0.8rem;
+        flex: 0 0 auto;
+      }
+      th.tbl-sortable {
+        cursor: pointer;
+        user-select: none;
+      }
+      th.tbl-sortable:hover {
+        text-decoration: underline;
+      }
+      .tbl-arrow {
+        font-size: 0.75em;
+        color: var(--md-primary);
+      }

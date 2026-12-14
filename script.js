@@ -2257,7 +2257,9 @@
               ? "אילוץ"
               : type === "shift"
                 ? "העדפת שיבוץ"
-                : type || "בקשה";
+                : type === "note"
+                  ? "הערה למשמרת"
+                  : type || "בקשה";
       };
 
       // ===== מרכז פעולות — כל הפריטים שממתינים להחלטת המנהל, במודל צף =====
@@ -2725,11 +2727,13 @@
               ? "📚 יום לימודים"
               : r.type === "constraint"
                 ? "⏳ אילוץ"
-                : "🎯 העדפת שיבוץ";
+                : r.type === "note"
+                  ? `📝 הערה למשמרת${r.note ? ": " + r.note : ""}`
+                  : "🎯 העדפת שיבוץ";
         let parts = [typeStr];
         if (dateStr)
           parts.push(`📅 ${dateStr}${r.day ? " (" + r.day + ")" : ""}`);
-        if (r.type !== "vacation" && r.type !== "study" && r.shift)
+        if (r.type !== "vacation" && r.type !== "study" && r.type !== "note" && r.shift)
           parts.push(`משמרת: ${r.shift}`);
         if (
           r.type === "shift" &&
@@ -4117,6 +4121,201 @@ ${assigned.join("\n")}
         );
       };
 
+      // ===== מיון וסינון לטבלאות עמוד המשימות =====
+      // שכבה כללית מעל הטבלאות הקיימות (בלי לגעת בפונקציות הרינדור): לכל
+      // מיכל — סרגל עם חיפוש, סינון מיוחד לפי עמודה רלוונטית, ומיון לפי כל
+      // עמודה (גם בלחיצה על כותרת). המצב נשמר בין רינדורים; MutationObserver
+      // מחיל אותו מחדש בכל פעם שהטבלה מצוירת מחדש.
+      window.TABLE_TOOLS = {
+        taskStatsContainer: { search: "🔍 חיפוש עובד..." },
+        tasksList: { search: "🔍 חיפוש במשימה / עובד..." },
+        swapRequestsManagerContainer: { search: "🔍 חיפוש שם...", selectCol: "סוג", selectAll: "כל הסוגים" },
+        holidaysLogTable: { search: "🔍 חיפוש עובד / חג..." },
+        employeeSummaryContent: { search: "🔍 חיפוש משימה...", selectCol: "סטטוס", selectAll: "כל הסטטוסים" },
+        weekendJusticeTableContainer: { search: "🔍 חיפוש עובד...", selectCol: "סטטוס נוכחי", selectAll: "כל הסטטוסים" },
+        locationFairnessTable: {
+          search: "🔍 חיפוש עובד...",
+          selectCol: "דרג",
+          selectAll: "כל הדרגים",
+          flag: { label: "⚠️ רק עם אזהרה", text: "⚠️" },
+        },
+        vacationManagementTable: { selectCol: "דרג", selectAll: "כל הדרגים" },
+      };
+      window._tblState = {};
+
+      window._tblHeaders = function (table) {
+        const hr = Array.from(table.rows).find((r) => r.querySelector("th"));
+        if (!hr) return { row: null, names: [] };
+        const names = Array.from(hr.cells).map((th) => {
+          if (!th.hasAttribute("data-h")) th.setAttribute("data-h", th.textContent.trim());
+          return th.getAttribute("data-h");
+        });
+        return { row: hr, names };
+      };
+      window._tblSortKey = function (txt) {
+        const t = String(txt || "").trim();
+        const pad = (x) => String(x).padStart(2, "0");
+        // תאריך: dd.mm.yyyy / dd/mm/yyyy / dd/mm ("13.5" בלי שנה = מספר, לא תאריך)
+        const d =
+          t.match(/^\D{0,4}?(\d{1,2})[./](\d{1,2})[./](\d{2,4})/) ||
+          t.match(/^\D{0,4}?(\d{1,2})\/(\d{1,2})()/);
+        if (d && +d[2] >= 1 && +d[2] <= 12) {
+          const y = d[3] ? (d[3].length === 2 ? "20" + d[3] : d[3]) : "0000";
+          return { s: y + pad(d[2]) + pad(d[1]) };
+        }
+        const n = t.match(/^-?\d+(\.\d+)?/);
+        if (n) return { n: parseFloat(n[0]) };
+        return { s: t };
+      };
+      window._tblCmp = function (a, b) {
+        if (a.n != null && b.n != null) return a.n - b.n;
+        if (a.n != null) return -1;
+        if (b.n != null) return 1;
+        return String(a.s).localeCompare(String(b.s), "he", { numeric: true });
+      };
+
+      window._tblApply = function (key) {
+        const cont = document.getElementById(key);
+        const cfg = window.TABLE_TOOLS[key];
+        if (!cont || !cfg) return;
+        const st = (window._tblState[key] = window._tblState[key] || { q: "", sel: "", flag: false, sortCol: "", dir: 1 });
+        const q = st.q.trim().toLowerCase();
+        const selVals = new Set();
+        const allHeaders = [];
+        cont.querySelectorAll("table").forEach((table) => {
+          const { row: hr, names } = window._tblHeaders(table);
+          if (!hr) return;
+          names.forEach((n) => { if (n && !allHeaders.includes(n)) allHeaders.push(n); });
+          const rows = Array.from(table.rows).filter((r) => r !== hr && !r.querySelector("th"));
+          rows.forEach((r, i) => { if (!r.hasAttribute("data-ord")) r.setAttribute("data-ord", i); });
+          const selIdx = cfg.selectCol ? names.indexOf(cfg.selectCol) : -1;
+          // סינון
+          rows.forEach((r) => {
+            const full = r.cells.length === names.length;
+            const txt = r.textContent.toLowerCase();
+            let show = true;
+            if (q && !txt.includes(q)) show = false;
+            if (selIdx > -1 && full) {
+              const v = r.cells[selIdx].textContent.trim();
+              if (v) selVals.add(v);
+              if (st.sel && v !== st.sel) show = false;
+            } else if (st.sel && selIdx > -1) show = false;
+            if (st.flag && cfg.flag && !r.textContent.includes(cfg.flag.text)) show = false;
+            r.style.display = show ? "" : "none";
+          });
+          // מיון
+          const sIdx = st.sortCol ? names.indexOf(st.sortCol) : -1;
+          const full = rows.filter((r) => r.cells.length === names.length);
+          const rest = rows.filter((r) => r.cells.length !== names.length);
+          const byOrd = (a, b) => a.getAttribute("data-ord") - b.getAttribute("data-ord");
+          if (sIdx > -1 && full.length > 1) {
+            const parent = full[0].parentNode;
+            full.sort(
+              (a, b) =>
+                st.dir * window._tblCmp(window._tblSortKey(a.cells[sIdx].textContent), window._tblSortKey(b.cells[sIdx].textContent)) ||
+                byOrd(a, b),
+            );
+            full.concat(rest).forEach((r) => parent.appendChild(r));
+            table._tblSorted = true;
+          } else if (table._tblSorted && rows.length) {
+            // ביטול מיון — חזרה לסדר המקורי (כולל שורות כותרת-קבוצה)
+            const parent = rows[0].parentNode;
+            rows.slice().sort(byOrd).forEach((r) => parent.appendChild(r));
+            table._tblSorted = false;
+          }
+          // חיווי בכותרות
+          Array.from(hr.cells).forEach((th) => {
+            const h = th.getAttribute("data-h");
+            let ar = th.querySelector(".tbl-arrow");
+            if (!h) return;
+            th.classList.add("tbl-sortable");
+            if (!ar) { ar = document.createElement("span"); ar.className = "tbl-arrow"; th.appendChild(ar); }
+            ar.textContent = h === st.sortCol ? (st.dir > 0 ? " ▲" : " ▼") : "";
+          });
+        });
+        // עדכון הסרגל (ערכי הסינון ורשימת עמודות המיון)
+        const bar = document.getElementById("tbltools-" + key);
+        if (bar) {
+          const sel = bar.querySelector(".tt-sel");
+          if (sel) {
+            const vals = Array.from(selVals).sort((a, b) => a.localeCompare(b, "he"));
+            const html = `<option value="">${cfg.selectAll || "הכל"}</option>` +
+              vals.map((v) => `<option value="${window.escapeHtml(v)}" ${v === st.sel ? "selected" : ""}>${window.escapeHtml(v)}</option>`).join("");
+            if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; }
+            sel.style.display = vals.length || st.sel ? "" : "none";
+          }
+          const ss = bar.querySelector(".tt-sort");
+          if (ss) {
+            const html = `<option value="">↕ מיון: ברירת מחדל</option>` +
+              allHeaders.map((h) => `<option value="${window.escapeHtml(h)}" ${h === st.sortCol ? "selected" : ""}>↕ מיון: ${window.escapeHtml(h)}</option>`).join("");
+            if (ss.dataset.h !== html) { ss.innerHTML = html; ss.dataset.h = html; }
+            ss.value = st.sortCol;
+          }
+          const db = bar.querySelector(".tt-dir");
+          if (db) { db.textContent = st.dir > 0 ? "▲" : "▼"; db.style.display = st.sortCol ? "" : "none"; }
+          bar.style.display = allHeaders.length ? "" : "none";
+        }
+        if (window._tblObservers && window._tblObservers[key]) window._tblObservers[key].takeRecords();
+      };
+
+      window._tblSet = function (key, patch) {
+        const st = (window._tblState[key] = window._tblState[key] || { q: "", sel: "", flag: false, sortCol: "", dir: 1 });
+        Object.assign(st, patch);
+        window._tblApply(key);
+      };
+      window._tblSortBy = function (key, col) {
+        const st = window._tblState[key] || {};
+        if (st.sortCol === col) window._tblSet(key, { dir: -(st.dir || 1) });
+        else window._tblSet(key, { sortCol: col, dir: 1 });
+      };
+
+      window._initTableTools = function () {
+        window._tblObservers = window._tblObservers || {};
+        Object.keys(window.TABLE_TOOLS).forEach((key) => {
+          const cont = document.getElementById(key);
+          const cfg = window.TABLE_TOOLS[key];
+          if (!cont || window._tblObservers[key]) return;
+          const bar = document.createElement("div");
+          bar.id = "tbltools-" + key;
+          bar.className = "tbl-tools";
+          bar.innerHTML =
+            (cfg.search ? `<input type="search" class="tt-q" placeholder="${cfg.search}">` : "") +
+            (cfg.selectCol ? `<select class="tt-sel"></select>` : "") +
+            (cfg.flag ? `<label class="tt-flag"><input type="checkbox"> ${cfg.flag.label}</label>` : "") +
+            `<select class="tt-sort"></select><button type="button" class="btn btn-outlined tt-dir" title="הפוך כיוון">▲</button>`;
+          cont.parentNode.insertBefore(bar, cont);
+          const qi = bar.querySelector(".tt-q");
+          if (qi) qi.addEventListener("input", () => window._tblSet(key, { q: qi.value }));
+          const si = bar.querySelector(".tt-sel");
+          if (si) si.addEventListener("change", () => window._tblSet(key, { sel: si.value }));
+          const fi = bar.querySelector(".tt-flag input");
+          if (fi) fi.addEventListener("change", () => window._tblSet(key, { flag: fi.checked }));
+          const so = bar.querySelector(".tt-sort");
+          so.addEventListener("change", () => window._tblSet(key, { sortCol: so.value, dir: 1 }));
+          bar.querySelector(".tt-dir").addEventListener("click", () => {
+            const st = window._tblState[key] || {};
+            window._tblSet(key, { dir: -(st.dir || 1) });
+          });
+          // לחיצה על כותרת עמודה = מיון לפיה (לחיצה נוספת הופכת כיוון)
+          cont.addEventListener("click", (ev) => {
+            const th = ev.target.closest("th[data-h]");
+            if (!th || !cont.contains(th) || ev.target.closest("button, input, select, a")) return;
+            const h = th.getAttribute("data-h");
+            if (h) window._tblSortBy(key, h);
+          });
+          const obs = new MutationObserver(() => {
+            clearTimeout(cont._tblT);
+            cont._tblT = setTimeout(() => window._tblApply(key), 0);
+          });
+          obs.observe(cont, { childList: true, subtree: true });
+          window._tblObservers[key] = obs;
+          window._tblApply(key);
+        });
+      };
+      if (document.readyState === "loading")
+        document.addEventListener("DOMContentLoaded", window._initTableTools);
+      else window._initTableTools();
+
       // ===== 🔍 חיפוש משמרת — לפי תאריך, סוג משמרת ומיקום (כל שבוע, גם עבר) =====
       window.openShiftSearch = function () {
         const today = new Date();
@@ -5156,6 +5355,7 @@ ${assigned.join("\n")}
             );
         };
         strip((sched.staff || []).find((e) => String(e.id) === String(r.empId)));
+        if (r.type === "note") window._revertNoteRequest(sched, r);
         if (r.type === "study" && sched.special && sched.special[r.day])
           sched.special[r.day] = sched.special[r.day].filter((x) => String(x.id) !== String(r.empId));
         return strip;
@@ -11217,8 +11417,9 @@ ${assigned.join("\n")}
 
       window.toggleReqType = function () {
         let type = document.getElementById("reqType").value;
-        // יום לימודים וחופש = יום שלם, ללא בחירת משמרת/מיקום
-        const fullDay = type === "vacation" || type === "study";
+        // יום לימודים וחופש = יום שלם, ללא בחירת משמרת/מיקום. הערה — נכנסת
+        // למשמרת שהעובד כבר משובץ אליה באותו יום, ולכן גם בלי בחירת משמרת.
+        const fullDay = type === "vacation" || type === "study" || type === "note";
         document.getElementById("reqShift").style.display = fullDay
           ? "none"
           : "block";
@@ -11230,7 +11431,7 @@ ${assigned.join("\n")}
           window.toggleVacRange();
         let reqNote = document.getElementById("reqNote");
         reqNote.style.display =
-          type === "constraint" || type === "vacation" || type === "study"
+          type === "constraint" || type === "vacation" || type === "study" || type === "note"
             ? "block"
             : "none";
         if (type === "constraint")
@@ -11239,6 +11440,8 @@ ${assigned.join("\n")}
           reqNote.placeholder = "סיבת החופשה (אופציונלי)...";
         if (type === "study")
           reqNote.placeholder = "הערה ליום הלימודים (אופציונלי)...";
+        if (type === "note")
+          reqNote.placeholder = "מה לכתוב בהערה של המשמרת שלך באותו יום (למשל: יוצא ב-14:00)...";
       };
 
       window.populateWorkerRequestNames = function () {
@@ -11286,6 +11489,10 @@ ${assigned.join("\n")}
         }
         const emp = window.staff.find((e) => e.id == empId);
         if (!emp) { window.toast("שגיאה: עובד לא נמצא."); return; }
+        if (type === "note" && !String(note || "").trim()) {
+          window.toast("כתוב מה להוסיף בהערה של המשמרת.");
+          return;
+        }
 
         // חישוב מפתח השבוע של הבקשה לפי התאריך שנבחר
         const reqDateObj = new Date(dateVal);
@@ -11364,6 +11571,7 @@ ${assigned.join("\n")}
           targetWeekKey === window.currentSelectedWeek &&
           !_noLimit &&
           type !== "study" &&
+          type !== "note" &&
           !vacIsRange
         ) {
           if (emp.prefs) {
@@ -11480,7 +11688,9 @@ ${assigned.join("\n")}
                 ? "יום לימודים"
                 : type === "constraint"
                   ? "אילוץ"
-                  : "בקשת שיבוץ";
+                  : type === "note"
+                    ? "הערה למשמרת"
+                    : "בקשת שיבוץ";
           window.toast(`✅ הבקשה נשלחה בהצלחה!\n\n📅 ${vacIsRange ? typeLabel : fDate + ' (' + day + ')'}\n📋 סוג: ${vacIsRange ? 'חופשה בטווח (שישי/שבת לא נספרים)' : typeLabel}\nהמנהל יטפל בבקשתך בהקדם.`);
           document.getElementById("reqDate").value = "";
           document.getElementById("reqDay").value = "";
@@ -11506,8 +11716,10 @@ ${assigned.join("\n")}
                     ? "יום לימודים 📚"
                     : type === "constraint"
                       ? "אילוץ נקודתי ⏳"
-                      : `העדפת משמרת (${window.getLocName(loc)}) 🎯`;
-              let shiftStr = type === "vacation" || type === "study" ? "כל היום" : shift;
+                      : type === "note"
+                        ? "הערה למשמרת 📝"
+                        : `העדפת משמרת (${window.getLocName(loc)}) 🎯`;
+              let shiftStr = type === "vacation" || type === "study" || type === "note" ? "המשמרת שלי באותו יום" : shift;
               let msg = `שלום המפקד 🫡\nהגשתי בקשה חדשה במערכת המשמרות:\n\n*שם:* ${emp.name}\n*תאריך:* ${fDate} (יום ${day})\n*סוג בקשה:* ${typeStr}\n*משמרת:* ${shiftStr}`;
               if (note) msg += `\n*הערה:* ${note}`;
               msg += `\n\n(נשלח אוטומטית דרך מערכת השיבוץ)`;
@@ -11651,9 +11863,11 @@ ${assigned.join("\n")}
             typeStr = `📚 יום לימודים<br><small>${r.note || ""}</small>`;
           else if (r.type === "constraint")
             typeStr = `⏳ אילוץ: <b>${r.note}</b>`;
+          else if (r.type === "note")
+            typeStr = `📝 הערה למשמרת: <b>${window.escapeHtml(r.note || "")}</b>`;
           else typeStr = `📍 העדפת שיבוץ (${window.getLocName(r.loc) || "כל מיקום"})`;
           let shiftStr =
-            r.type === "vacation" || r.type === "study" ? "-" : r.shift;
+            r.type === "vacation" || r.type === "study" ? "-" : r.type === "note" ? window._noteReqShiftLabel(r) : r.shift;
           // התנגשות עם חג מלוח השנה — רק לבקשות חופש/לימודים (יום שלם)
           let conflictStr = "";
           if (
@@ -11752,7 +11966,59 @@ ${assigned.join("\n")}
       };
 
       // החלת אישור בקשה על אובייקט לוח (constraint/pref) — משותף לשבוע נוכחי ועתידי
+      // ===== בקשת "הערה": נכנסת להערה של המשמרת שהעובד משובץ אליה באותו יום =====
+      window._noteReqSlots = function (sched, r) {
+        const out = [];
+        ["בוקר", "ערב", "לילה", "24 שעות"].forEach((sh) =>
+          baseLocs.forEach((loc) => {
+            const arr = sched && sched[`${r.day}-${sh}`] && sched[`${r.day}-${sh}`][loc];
+            if (!arr) return;
+            const list = Array.isArray(arr) ? arr : Object.values(arr);
+            const e = list.find((x) => x && String(x.id) === String(r.empId));
+            if (e) out.push({ e, shift: sh, loc });
+          }),
+        );
+        return out;
+      };
+      // לתור האישורים: באיזו משמרת העובד משובץ (בשבוע המוצג) — או "טרם שובץ"
+      window._noteReqShiftLabel = function (r) {
+        if ((r.weekKey || window.currentSelectedWeek) !== window.currentSelectedWeek) return "המשמרת שלו";
+        const sl = window._noteReqSlots(window.currentSchedule, r);
+        return sl.length
+          ? sl.map((x) => `${x.shift} · ${window.getLocName(x.loc)}`).join(", ")
+          : "<span style='color:var(--md-warning);'>טרם שובץ ביום הזה</span>";
+      };
+      window._applyNoteRequest = function (sched, r) {
+        const txt = String(r.note || "").trim();
+        if (!txt) return;
+        const slots = window._noteReqSlots(sched, r);
+        if (slots.length) {
+          slots.forEach(({ e }) => {
+            const cur = String(e.note || "").trim();
+            if (!cur.split(" · ").includes(txt)) e.note = cur ? `${cur} · ${txt}` : txt;
+          });
+        } else {
+          // לא משובץ באותו יום — שלא תלך לאיבוד: נכנסת להערת היום עם השם
+          if (!sched.dailyNotes) sched.dailyNotes = {};
+          const line = `${r.empName || ""}: ${txt}`;
+          const cur = String(sched.dailyNotes[r.day] || "").trim();
+          if (!cur.split(" · ").includes(line)) sched.dailyNotes[r.day] = cur ? `${cur} · ${line}` : line;
+          if (!r._silentNoSlot)
+            window.toast(`ℹ️ ${r.empName || "העובד"} לא משובץ ביום ${r.day} — ההערה נוספה להערת היום.`);
+        }
+      };
+      window._revertNoteRequest = function (sched, r) {
+        const txt = String(r.note || "").trim();
+        if (!txt) return;
+        const drop = (s, piece) =>
+          String(s || "").split(" · ").filter((p) => p.trim() && p.trim() !== piece).join(" · ");
+        window._noteReqSlots(sched, r).forEach(({ e }) => { e.note = drop(e.note, txt); });
+        if (sched.dailyNotes && sched.dailyNotes[r.day])
+          sched.dailyNotes[r.day] = drop(sched.dailyNotes[r.day], `${r.empName || ""}: ${txt}`);
+      };
+
       window._applyRequestToSchedule = function (sched, r) {
+        if (r.type === "note") return window._applyNoteRequest(sched, r);
         if (!sched.staff) sched.staff = [];
         let emp = sched.staff.find((e) => e.id == r.empId);
         if (!emp) {
@@ -13848,12 +14114,17 @@ ${assigned.join("\n")}
               let cellDate = new Date(weekSun);
               cellDate.setDate(cellDate.getDate() + dayIdx);
               let cellKey = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, "0")}-${String(cellDate.getDate()).padStart(2, "0")}`;
+              // גם משימה שבוצעה נשארת בלוח (היא קרתה בפועל) — מסומנת ✔
               let dayTasks = window.systemTasks.filter(
-                (t) => !t.completed && t.date <= cellKey && (t.endDate || t.date) >= cellKey,
+                (t) => t.date && t.date <= cellKey && (t.endDate || t.date) >= cellKey,
               );
               dayTasks.forEach((t) => {
-                let assign = t.assignee ? ` - ${window.escapeHtml(t.assignee)}` : "";
-                html += `<div class="note-task" style="background:rgba(37,99,235,0.12); color:#2563eb; padding:4px 10px; border-radius:12px; font-size:0.8em; margin:2px; display:inline-block; font-weight:bold;">📋 ${window.escapeHtml(t.category)}${assign}</div>`;
+                const _names = (t.assignees || []).map((a) => a.name).filter(Boolean);
+                if (!_names.length && t.assignee) _names.push(t.assignee);
+                let assign = _names.length ? ` - ${window.escapeHtml(_names.join(", "))}` : "";
+                html += t.completed
+                  ? `<div class="note-task" title="בוצעה" style="background:rgba(22,163,74,0.12); color:#15803d; padding:4px 10px; border-radius:12px; font-size:0.8em; margin:2px; display:inline-block; font-weight:bold;">✔ ${window.escapeHtml(t.category)}${assign}</div>`
+                  : `<div class="note-task" style="background:rgba(37,99,235,0.12); color:#2563eb; padding:4px 10px; border-radius:12px; font-size:0.8em; margin:2px; display:inline-block; font-weight:bold;">📋 ${window.escapeHtml(t.category)}${assign}</div>`;
               });
             }
             // סטטוס מיוחד (חופש/יום לימודים/וכו') — מוצג כאן יחד עם שאר ההערות
