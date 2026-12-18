@@ -4243,10 +4243,12 @@ ${assigned.join("\n")}
                   const s = S(x.id);
                   if (!s || seen.has(s.id)) return; // אותו עובד פעמיים באותה משבצת — נספר פעם אחת
                   seen.add(s.id);
-                  inSlot.push(s);
                   let tAt = x.type || wkType[s.id] || s.type;
                   // הרביעייה (טכנאי ג') — לפני ההסמכה היו נחפפים
                   if (s.type === "טכנאי" && s.lvl === "ג" && k < window.WRAPPED_G_CERT) tAt = "נחפף";
+                  // פרטנרים/זוגות — רק בין מי שהיו טכנאים באותה משמרת (נחפפים
+                  // עוד לא באמת חלק מחלוקת המשמרות)
+                  if (tAt === "טכנאי") inSlot.push(s);
                   if (tAt === "טכנאי") {
                     s.asTech++;
                     const T = s.tech;
@@ -4408,12 +4410,13 @@ ${assigned.join("\n")}
             `<div class="wr-kicker">מעבר למשמרות</div>${num(me.tasks)}<div class="wr-unit">משימות</div>
              <div class="wr-sub">${topCat ? `הכי הרבה: <b>${esc(topCat[0])}</b> (${topCat[1]})` : "בינתיים בלי משימות — אולי בחצי הבא 😉"}</div>` });
           const pp = window._wrapPartners(data, me);
-          slides.push({ bg: "linear-gradient(160deg,#f43f5e,#7c2d12)", html: pp.most
+          // פרטנר = טכנאי שעבד איתו כטכנאי; לנחפף (שאין לו כאלה) — מדלגים על השקף
+          if (pp.most) slides.push({ bg: "linear-gradient(160deg,#f43f5e,#7c2d12)", html: pp.most
             ? `<div class="wr-kicker">הפרטנר/ית שלך מאז ${since}</div><div class="wr-emoji" style="font-size:3rem;">🤝</div>
                <div class="wr-title">${esc(pp.most.name)}</div>${num(pp.most.total, "wr-mid")}<div class="wr-unit">משמרות ביחד</div>
                <div class="wr-split"><div><b>${pp.most.days}</b><span>☀️ יום</span></div><div><b>${pp.most.nights}</b><span>🌙 לילה</span></div></div>
                ${pp.least ? `<div class="wr-sub">והכי פחות: <b>${esc(pp.least.name)}</b> — ${pp.least.total === 1 ? "משמרת אחת" : pp.least.total + " משמרות"} ביחד 👀</div>` : ""}
-               <div class="wr-foot" style="margin-top:12px;">עבדת מאז ${since} עם ${pp.count} אנשים שונים</div>`
+               <div class="wr-foot" style="margin-top:12px;">עבדת מאז ${since} עם ${pp.count === 1 ? "טכנאי אחד" : pp.count + " טכנאים שונים"}</div>`
             : `<div class="wr-kicker">הפרטנר/ית שלך</div><div class="wr-sub">לא נמצאו משמרות משותפות.</div>` });
           if (me.type === "טכנאי" && me.asNach > 0)
             slides.push({ bg: "linear-gradient(160deg,#0d9488,#1e3a8a)", html:
@@ -4601,7 +4604,7 @@ ${assigned.join("\n")}
         ov.innerHTML = `<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:760px;">
           <h3>🔎 אימות נתוני סיכום ${data.year}</h3>
           <p class="app-dialog-msg" style="font-size:0.85rem;">
-            נספר: ${f(data.start || data.year + "-01-01")} – ${f(data.lastDay)} · טכנאים ונחפפים (לפי הסוג הנוכחי במאגר). היכל התהילה: פודיום כל המדור, ואז טופ 3 בכל מחזור (א'=השלישייה, ב'=החמישייה, ג'=הרביעייה) לפי משמרות כטכנאי בלבד.<br>
+            נספר: ${f(data.start || data.year + "-01-01")} – ${f(data.lastDay)} · טכנאים ונחפפים (לפי הסוג הנוכחי במאגר). היכל התהילה: פודיום כל המדור, ואז טופ 3 בכל מחזור (א'=השלישייה, ב'=החמישייה, ג'=הרביעייה) לפי משמרות כטכנאי בלבד. זוגות/פרטנרים — רק משמרות ששניהם היו בהן טכנאים.<br>
             "כטכנאי/כנחפף" = לפי הסוג שהיה רשום בלוח של אותו שבוע; טכנאי ג' — כל משמרת לפני ${f(window.WRAPPED_G_CERT)} נספרת כנחפף (הסמכה).<br>
             שבועות: <b style="color:#16a34a;">${ok} נטענו</b>${none.length ? ` · <b style="color:var(--md-warning);">${none.length} בלי לוח שמור</b> (${none.map((w) => esc(w.label)).join(", ")})` : ""}${err.length ? ` · <b style="color:var(--md-error);">${err.length} שגיאת טעינה</b> (${err.map((w) => esc(w.label)).join(", ")})` : ""}<br>
             לילה = לילה/24ש · יום = בוקר/ערב · שבתות/חגים = מספר ימים שונים (לא משמרות) · חג = "חג" מלוח החגים (לא יום ציון). לחץ על עובד לפירוט מלא.
@@ -4610,7 +4613,7 @@ ${assigned.join("\n")}
             <table class="mobile-card-table" style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
               <tr style="background:var(--md-bg);"><th>עובד</th><th>משמרות</th><th>זירה</th><th>מת"ל</th><th>לילות</th><th>יום</th><th>שבתות</th><th>חגים</th><th>משימות</th><th>כטכנאי</th><th>כנחפף</th></tr>${rows}
             </table>
-            <h4 style="margin:14px 0 6px;">🤝 10 הזוגות המובילים</h4>
+            <h4 style="margin:14px 0 6px;">🤝 10 הזוגות המובילים <small style="font-weight:normal;">(שניהם טכנאים באותה משמרת)</small></h4>
             <table style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
               <tr style="background:var(--md-bg);"><th>זוג</th><th>ביחד</th><th>יום</th><th>לילה</th></tr>${pairRows || "<tr><td colspan='4'>אין</td></tr>"}
             </table>
