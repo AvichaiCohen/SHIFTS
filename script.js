@@ -4127,6 +4127,8 @@ ${assigned.join("\n")}
       // רק טכנאים + נחפפים (בלי מילואים/קבע). לעובדים מוצג רק כשהמנהל מפעיל
       // בהגדרות (wrappedForWorkers) — עד אז רק המנהל רואה.
       window.WRAPPED_YEAR = 2026;
+      // תחילת השימוש במערכת — הסיכום הוא מ-1.6 (חצי שנה), לא מ-1.1
+      window.WRAPPED_START = "2026-06-01";
       window.WRAPPED_TYPES = ["טכנאי", "נחפף"];
       window.wrappedForWorkers = window.wrappedForWorkers === true;
       window._wrappedCache = {};
@@ -4160,12 +4162,13 @@ ${assigned.join("\n")}
         const pad = (n) => String(n).padStart(2, "0");
         const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         const today = keyOf(new Date());
-        const yStart = `${year}-01-01`;
+        const yStart = window.WRAPPED_START && window.WRAPPED_START.startsWith(String(year)) ? window.WRAPPED_START : `${year}-01-01`;
         const yEnd = `${year}-12-31`;
         const lastDay = today < yEnd ? today : yEnd;
-        // כל ראשון מהשבוע שמכיל את 1.1 ועד היום
+        // כל ראשון מהשבוע שמכיל את תאריך ההתחלה ועד היום
         const sundays = [];
-        const d0 = new Date(year, 0, 1);
+        const [_sy, _sm, _sd] = yStart.split("-").map(Number);
+        const d0 = new Date(_sy, _sm - 1, _sd);
         d0.setDate(d0.getDate() - d0.getDay());
         for (let d = new Date(d0); keyOf(d) <= lastDay; d.setDate(d.getDate() + 7)) sundays.push(new Date(d));
         const weekStatus = []; // לאימות: לכל שבוע — נטען / אין לוח / שגיאה
@@ -4187,6 +4190,7 @@ ${assigned.join("\n")}
           loc: { [LOC_ZIRA]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 }, [LOC_MATAL]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 } },
           _satDates: new Set(), _holDates: new Set(), _satLoc: {}, _holLoc: {},
           log: [], taskLog: [], partners: {},
+          asTech: 0, asNach: 0, asOther: 0,
         });
         // זוגות: מי היה יחד באותה משמרת ובאותו מיקום
         const pairs = {};
@@ -4202,6 +4206,11 @@ ${assigned.join("\n")}
         sundays.forEach((sun, wi) => {
           const sched = snaps[wi];
           if (!sched) return;
+          // הסוג של העובד באותו שבוע (העתק הצוות השבועי) — לפילוח טכנאי/נחפף
+          const wkType = {};
+          (Array.isArray(sched.staff) ? sched.staff : Object.values(sched.staff || {})).forEach((e) => {
+            if (e && e.id != null && e.type) wkType[String(e.id)] = e.type;
+          });
           days.forEach((dayName, di) => {
             const cd = new Date(sun);
             cd.setDate(cd.getDate() + di);
@@ -4221,7 +4230,11 @@ ${assigned.join("\n")}
                   if (!s || seen.has(s.id)) return; // אותו עובד פעמיים באותה משבצת — נספר פעם אחת
                   seen.add(s.id);
                   inSlot.push(s);
-                  s.log.push({ k, day: dayName, sh, loc });
+                  const tAt = x.type || wkType[s.id] || s.type;
+                  if (tAt === "טכנאי") s.asTech++;
+                  else if (tAt === "נחפף") s.asNach++;
+                  else s.asOther++;
+                  s.log.push({ k, day: dayName, sh, loc, t: tAt });
                   const L = s.loc[loc];
                   s.total++; L.total++;
                   if (sh === "לילה" || sh === "24 שעות") { s.nights++; L.nights++; }
@@ -4288,7 +4301,7 @@ ${assigned.join("\n")}
           .map((p) => Object.assign(p, { an: nameOf(p.a), bn: nameOf(p.b) }))
           .sort((x, y) => y.total - x.total || x.an.localeCompare(y.an, "he"));
         const res = {
-          year, lastDay, list: Object.values(stats), pairs: pairList,
+          year, start: yStart, lastDay, list: Object.values(stats), pairs: pairList,
           weeks: sundays.map((sun, i) => ({ key: window.getWeekDbKey(sun), label: window.formatWeekString(sun), status: weekStatus[i] })),
         };
         window._wrappedCache[year] = res;
@@ -4296,16 +4309,16 @@ ${assigned.join("\n")}
       };
 
       // דירוג לפי מדד (overall או במיקום)
-      window._wrapTop = function (list, metric, loc, n) {
+      window._wrapTop = function (list, metric, loc, n, type) {
         const val = (s) => (loc ? s.loc[loc][metric] : s[metric]) || 0;
         return list
-          .filter((s) => val(s) > 0)
+          .filter((s) => val(s) > 0 && (!type || s.type === type))
           .sort((a, b) => val(b) - val(a) || a.name.localeCompare(b.name, "he"))
           .slice(0, n || 3)
           .map((s) => ({ name: s.name, v: val(s), id: s.id }));
       };
-      window._wrapRank = function (list, metric, id) {
-        const sorted = list.slice().sort((a, b) => (b[metric] || 0) - (a[metric] || 0));
+      window._wrapRank = function (list, metric, id, type) {
+        const sorted = list.filter((s) => !type || s.type === type).sort((a, b) => (b[metric] || 0) - (a[metric] || 0));
         const me = sorted.find((s) => s.id === String(id));
         if (!me || !me[metric]) return null;
         return 1 + sorted.filter((s) => (s[metric] || 0) > me[metric]).length;
@@ -4339,14 +4352,15 @@ ${assigned.join("\n")}
         const slides = [];
         const me = empId != null ? data.list.find((s) => s.id === String(empId)) : null;
         const through = data.lastDay.split("-").reverse().join(".");
+        const since = (data.start || `${Y}-01-01`).split("-").reverse().map(Number).slice(0, 2).join(".");
 
         if (me) {
           const first = esc(me.name.split(" ")[0]);
           slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
-            `<div class="wr-kicker">ה-${Y} שלך</div><div class="wr-title">היי ${first} 👋</div><div class="wr-sub">שנה שלמה של משמרות, לילות, שבתות ומשימות.<br>בוא נראה מה עשית.</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+            `<div class="wr-kicker">חצי השנה שלך · ${since}–${through}</div><div class="wr-title">היי ${first} 👋</div><div class="wr-sub">חצי שנה ראשונה במערכת המשמרות (מאז ${since}) —<br>משמרות, לילות, שבתות ומשימות.<br>בוא נראה מה עשית.</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
           const z = me.loc[LOC_ZIRA].total, mt = me.loc[LOC_MATAL].total;
           slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
-            `<div class="wr-kicker">השנה עשית</div>${num(me.total)}<div class="wr-unit">משמרות</div>
+            `<div class="wr-kicker">מאז ${since} עשית</div>${num(me.total)}<div class="wr-unit">משמרות</div>
              <div class="wr-split"><div><b data-count="${z}">0</b><span>זירה</span></div><div><b data-count="${mt}">0</b><span>מת"ל</span></div></div>
              <div class="wr-sub">${z === mt ? "איזון מושלם בין המיקומים 👌" : `הבית שלך: <b>${z > mt ? "זירה" : 'מת"ל'}</b>`}</div>` });
           slides.push({ bg: "linear-gradient(160deg,#312e81,#0f172a)", html:
@@ -4356,35 +4370,44 @@ ${assigned.join("\n")}
           slides.push({ bg: "linear-gradient(160deg,#0ea5e9,#7c3aed)", html:
             `<div class="wr-kicker">כשכולם בבית</div>
              <div class="wr-duo"><div><div class="wr-emoji">🕯️</div>${num(me.sats, "wr-mid")}<span>שבתות</span></div><div><div class="wr-emoji">✨</div>${num(me.hols, "wr-mid")}<span>ימי חג</span></div></div>
-             <div class="wr-sub">${me.sats + me.hols ? "תודה שהחזקת את המקום 💙" : "השנה דווקא יצא לך לנוח בסופ\"שים 😎"}</div>` });
+             <div class="wr-sub">${me.sats + me.hols ? "תודה שהחזקת את המקום 💙" : "בינתיים דווקא יצא לך לנוח בסופ\"שים 😎"}</div>` });
           const topCat = Object.entries(me.taskCats).sort((a, b) => b[1] - a[1])[0];
           slides.push({ bg: "linear-gradient(160deg,#ec4899,#f59e0b)", html:
             `<div class="wr-kicker">מעבר למשמרות</div>${num(me.tasks)}<div class="wr-unit">משימות</div>
-             <div class="wr-sub">${topCat ? `הכי הרבה: <b>${esc(topCat[0])}</b> (${topCat[1]})` : "השנה בלי משימות — אולי בשנה הבאה 😉"}</div>` });
+             <div class="wr-sub">${topCat ? `הכי הרבה: <b>${esc(topCat[0])}</b> (${topCat[1]})` : "בינתיים בלי משימות — אולי בחצי הבא 😉"}</div>` });
           const pp = window._wrapPartners(data, me);
           slides.push({ bg: "linear-gradient(160deg,#f43f5e,#7c2d12)", html: pp.most
-            ? `<div class="wr-kicker">הפרטנר/ית שלך ל-${Y}</div><div class="wr-emoji" style="font-size:3rem;">🤝</div>
+            ? `<div class="wr-kicker">הפרטנר/ית שלך מאז ${since}</div><div class="wr-emoji" style="font-size:3rem;">🤝</div>
                <div class="wr-title">${esc(pp.most.name)}</div>${num(pp.most.total, "wr-mid")}<div class="wr-unit">משמרות ביחד</div>
                <div class="wr-split"><div><b>${pp.most.days}</b><span>☀️ יום</span></div><div><b>${pp.most.nights}</b><span>🌙 לילה</span></div></div>
                ${pp.least ? `<div class="wr-sub">והכי פחות: <b>${esc(pp.least.name)}</b> — ${pp.least.total === 1 ? "משמרת אחת" : pp.least.total + " משמרות"} ביחד 👀</div>` : ""}
-               <div class="wr-foot" style="margin-top:12px;">עבדת השנה עם ${pp.count} אנשים שונים</div>`
-            : `<div class="wr-kicker">הפרטנר/ית שלך</div><div class="wr-sub">לא נמצאו משמרות משותפות השנה.</div>` });
-          const ranks = window.WRAP_CATS.map((c) => ({ c, r: window._wrapRank(data.list, c.m, me.id) })).filter((x) => x.r);
+               <div class="wr-foot" style="margin-top:12px;">עבדת מאז ${since} עם ${pp.count} אנשים שונים</div>`
+            : `<div class="wr-kicker">הפרטנר/ית שלך</div><div class="wr-sub">לא נמצאו משמרות משותפות.</div>` });
+          if (me.type === "טכנאי" && me.asNach > 0)
+            slides.push({ bg: "linear-gradient(160deg,#0d9488,#1e3a8a)", html:
+              `<div class="wr-kicker">התקדמת 🎓</div><div class="wr-title">מנחפף לטכנאי</div>
+               <div class="wr-duo"><div><div class="wr-emoji">🔰</div>${num(me.asNach, "wr-mid")}<span>כנחפף</span></div><div><div class="wr-emoji">🛠️</div>${num(me.asTech, "wr-mid")}<span>כטכנאי</span></div></div>
+               <div class="wr-sub">${me.asTech > me.asNach ? "כבר רוב המשמרות שלך הן כטכנאי 💪" : "והדרך כטכנאי רק מתחילה 🚀"}</div>` });
+          // דירוג: טכנאי מול טכנאים, נחפף מול כולם
+          const _rType = me.type === "טכנאי" ? "טכנאי" : null;
+          const _rN = data.list.filter((x) => !_rType || x.type === _rType).length;
+          const ranks = window.WRAP_CATS.map((c) => ({ c, r: window._wrapRank(data.list, c.m, me.id, _rType) })).filter((x) => x.r);
           slides.push({ bg: "linear-gradient(160deg,#1db954,#065f46)", html:
-            `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${data.list.length}</div>
+            `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${_rN} ${_rType ? "טכנאים" : ""}</div>
              <div class="wr-ranks">${ranks.length ? ranks.map((x) => `<div class="wr-rank"><span>${x.c.icon} ${x.c.unit}</span><b>#${x.r}</b></div>`).join("") : `<div class="wr-sub">עוד אין מספיק נתונים</div>`}</div>` });
         } else {
           slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
-            `<div class="wr-kicker">סיכום שנה</div><div class="wr-title">${Y} במשמרות 🎉</div><div class="wr-sub">טכנאים ונחפפים · נכון ל-${through}</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+            `<div class="wr-kicker">סיכום חצי שנה · ${since}–${through}</div><div class="wr-title">חצי שנה במשמרות 🎉</div><div class="wr-sub">מאז שהתחלנו לעבוד עם מערכת המשמרות (${since})<br>טכנאים ונחפפים</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
           const tot = data.list.reduce((a, s) => a + s.total, 0);
           const nts = data.list.reduce((a, s) => a + s.nights, 0);
           slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
             `<div class="wr-kicker">ביחד עשינו</div>${num(tot)}<div class="wr-unit">משמרות</div><div class="wr-sub">מתוכן <b>${nts}</b> לילות 🌙</div>` });
         }
 
-        // היכל התהילה — טופ כללי (שני המיקומים) + מקום ראשון בכל מיקום
+        // היכל התהילה — קודם בין הטכנאים (פודיום + מקום ראשון בכל מיקום),
+        // ואז שורה "כולל נחפפים" — טופ 3 מכל הצוות.
         window.WRAP_CATS.forEach((c) => {
-          const top = window._wrapTop(data.list, c.m, null, 3);
+          const top = window._wrapTop(data.list, c.m, null, 3, "טכנאי");
           const pod = top.length
             ? `<div class="wr-podium">${top
                 .map((t, i) => `<div class="wr-p wr-p${i + 1}${me && t.id === me.id ? " wr-me" : ""}"><div class="wr-medal">${["🥇", "🥈", "🥉"][i]}</div><div class="wr-pname">${esc(t.name)}</div><div class="wr-pval">${t.v}</div></div>`)
@@ -4394,13 +4417,29 @@ ${assigned.join("\n")}
           if (c.perLoc) {
             locs = `<div class="wr-locs">${[LOC_ZIRA, LOC_MATAL]
               .map((l) => {
-                const w = window._wrapTop(data.list, c.m, l, 1)[0];
+                const w = window._wrapTop(data.list, c.m, l, 1, "טכנאי")[0];
                 return `<div class="wr-loc${me && w && w.id === me.id ? " wr-me" : ""}"><span>👑 ${l === LOC_ZIRA ? "זירה" : 'מת"ל'}</span><b>${w ? esc(w.name) : "—"}</b><small>${w ? w.v + " " + c.unit : ""}</small></div>`;
               })
               .join("")}</div>`;
           }
-          slides.push({ bg: c.bg, html: `<div class="wr-kicker">היכל התהילה ${Y}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit}</div>${pod}${locs}` });
+          const all = window._wrapTop(data.list, c.m, null, 3);
+          const allRow = all.length
+            ? `<div class="wr-all"><span>👥 כולל נחפפים</span>${all.map((t, i) => `<b class="${me && t.id === me.id ? "wr-me" : ""}">${["🥇", "🥈", "🥉"][i]} ${esc(t.name)} · ${t.v}</b>`).join("")}</div>`
+            : "";
+          slides.push({ bg: c.bg, html: `<div class="wr-kicker">היכל התהילה · ${since}–${through}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit} · 🛠️ טכנאים</div>${pod}${locs}${allRow}` });
         });
+
+        // טכנאי או נחפף — מי מהטכנאים עשה הכי הרבה משמרות כטכנאי, ולצידו כמה כנחפף
+        const techs = data.list.filter((x) => x.type === "טכנאי" && x.asTech + x.asNach > 0)
+          .sort((a, b) => b.asTech - a.asTech || a.name.localeCompare(b.name, "he"));
+        if (techs.length && techs.some((x) => x.asNach > 0)) {
+          slides.push({ bg: "linear-gradient(160deg,#0d9488,#1e3a8a)", html:
+            `<div class="wr-kicker">היכל התהילה · ${since}–${through}</div><div class="wr-title">🎓 מנחפף לטכנאי</div>
+             <div class="wr-sub" style="margin-top:-6px;">הכי הרבה משמרות כטכנאי — ומה היה לפני כנחפף</div>
+             <div class="wr-ranks" style="margin-top:12px;">${techs.slice(0, 6).map((x, i) =>
+               `<div class="wr-rank${me && x.id === me.id ? " wr-me" : ""}"><span>${i < 3 ? ["🥇", "🥈", "🥉"][i] : "▫️"} ${esc(x.name)}</span><span style="font-size:0.85rem;">🛠️ <b style="font-size:1.2rem;">${x.asTech}</b> · 🔰 ${x.asNach}</span></div>`).join("")}</div>
+             <div class="wr-foot" style="margin-top:10px;">🛠️ כטכנאי · 🔰 כנחפף — לפי הסוג שהיה רשום באותו שבוע</div>` });
+        }
 
         // הזוג של השנה — הכי הרבה משמרות ביחד, עם פילוח יום/לילה
         const tp = data.pairs || [];
@@ -4408,7 +4447,7 @@ ${assigned.join("\n")}
           const p1 = tp[0];
           const isMe = (p) => me && (p.a === me.id || p.b === me.id);
           slides.push({ bg: "linear-gradient(160deg,#f43f5e,#9333ea)", html:
-            `<div class="wr-kicker">היכל התהילה ${Y}</div><div class="wr-title">🤝 הזוג של השנה</div>
+            `<div class="wr-kicker">היכל התהילה · ${since}–${through}</div><div class="wr-title">🤝 הזוג של חצי השנה</div>
              <div class="wr-pair${isMe(p1) ? " wr-me" : ""}"><b>${esc(p1.an)}</b><span>&</span><b>${esc(p1.bn)}</b></div>
              ${num(p1.total, "wr-mid")}<div class="wr-unit">משמרות ביחד</div>
              <div class="wr-split"><div><b>${p1.days}</b><span>☀️ יום</span></div><div><b>${p1.nights}</b><span>🌙 לילה</span></div></div>
@@ -4416,7 +4455,7 @@ ${assigned.join("\n")}
         }
 
         slides.push({ bg: "linear-gradient(160deg,#121212,#1db954)", html:
-          `<div class="wr-title">תודה על ${Y} 💚</div><div class="wr-sub">${me ? "על כל משמרת, כל לילה וכל שבת." : "לכל מי שהחזיק את המשמרות השנה."}<br>נתראה ב-${Y + 1}!</div><div class="wr-foot">נתונים מהלוחות השמורים · עד ${through}</div>` });
+          `<div class="wr-title">תודה על חצי השנה הזאת 💚</div><div class="wr-sub">${me ? "על כל משמרת, כל לילה וכל שבת." : "לכל מי שהחזיק את המשמרות."}<br>נתראה ב-${Y + 1}!</div><div class="wr-foot">נתונים מהלוחות השמורים · עד ${through}</div>` });
         return slides;
       };
 
@@ -4505,7 +4544,8 @@ ${assigned.join("\n")}
             <td style="padding:5px;"><b>${esc(s.name)}</b><br><small style="color:var(--md-text-secondary);">${esc(s.type)}</small></td>
             <td style="text-align:center;">${s.total}</td><td style="text-align:center;">${s.loc[LOC_ZIRA].total}</td><td style="text-align:center;">${s.loc[LOC_MATAL].total}</td>
             <td style="text-align:center;">${s.nights}</td><td style="text-align:center;">${s.days}</td><td style="text-align:center;">${s.sats}</td>
-            <td style="text-align:center;">${s.hols}</td><td style="text-align:center;">${s.tasks}</td></tr>`)
+            <td style="text-align:center;">${s.hols}</td><td style="text-align:center;">${s.tasks}</td>
+            <td style="text-align:center;">${s.asTech}</td><td style="text-align:center;">${s.asNach}${s.asOther ? `<br><small title="סוג אחר באותו שבוע">+${s.asOther} אחר</small>` : ""}</td></tr>`)
           .join("");
         const pairRows = (data.pairs || []).slice(0, 10)
           .map((p) => `<tr style="border-bottom:1px solid var(--md-divider);"><td style="padding:5px;">${esc(p.an)} & ${esc(p.bn)}</td><td style="text-align:center;">${p.total}</td><td style="text-align:center;">${p.days}</td><td style="text-align:center;">${p.nights}</td></tr>`)
@@ -4519,13 +4559,14 @@ ${assigned.join("\n")}
         ov.innerHTML = `<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:760px;">
           <h3>🔎 אימות נתוני סיכום ${data.year}</h3>
           <p class="app-dialog-msg" style="font-size:0.85rem;">
-            נספר: 1.1.${data.year} – ${f(data.lastDay)} · טכנאים ונחפפים בלבד (לפי הסוג הנוכחי במאגר).<br>
+            נספר: ${f(data.start || data.year + "-01-01")} – ${f(data.lastDay)} · טכנאים ונחפפים (לפי הסוג הנוכחי במאגר). היכל התהילה: קודם טכנאים, ואז "כולל נחפפים".<br>
+            "כטכנאי/כנחפף" = לפי הסוג שהיה רשום בלוח של אותו שבוע.<br>
             שבועות: <b style="color:#16a34a;">${ok} נטענו</b>${none.length ? ` · <b style="color:var(--md-warning);">${none.length} בלי לוח שמור</b> (${none.map((w) => esc(w.label)).join(", ")})` : ""}${err.length ? ` · <b style="color:var(--md-error);">${err.length} שגיאת טעינה</b> (${err.map((w) => esc(w.label)).join(", ")})` : ""}<br>
             לילה = לילה/24ש · יום = בוקר/ערב · שבתות/חגים = מספר ימים שונים (לא משמרות) · חג = "חג" מלוח החגים (לא יום ציון). לחץ על עובד לפירוט מלא.
           </p>
           <div style="max-height:45vh; overflow:auto;">
             <table class="mobile-card-table" style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
-              <tr style="background:var(--md-bg);"><th>עובד</th><th>משמרות</th><th>זירה</th><th>מת"ל</th><th>לילות</th><th>יום</th><th>שבתות</th><th>חגים</th><th>משימות</th></tr>${rows}
+              <tr style="background:var(--md-bg);"><th>עובד</th><th>משמרות</th><th>זירה</th><th>מת"ל</th><th>לילות</th><th>יום</th><th>שבתות</th><th>חגים</th><th>משימות</th><th>כטכנאי</th><th>כנחפף</th></tr>${rows}
             </table>
             <h4 style="margin:14px 0 6px;">🤝 10 הזוגות המובילים</h4>
             <table style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
@@ -4553,7 +4594,7 @@ ${assigned.join("\n")}
           <b>📋 ${esc(s.name)} — ${log.length} משמרות שנספרו</b>
           ${pp.most ? `<div style="font-size:0.82rem; margin:4px 0;">🤝 הכי הרבה עם <b>${esc(pp.most.name)}</b> (${pp.most.total}: ${pp.most.days} יום / ${pp.most.nights} לילה)${pp.least ? ` · הכי פחות: <b>${esc(pp.least.name)}</b> (${pp.least.total})` : ""}</div>` : ""}
           <div style="max-height:30vh; overflow:auto; font-size:0.8rem; margin-top:6px;">
-            ${log.map((x) => `<div style="padding:2px 0; border-bottom:1px dashed var(--md-divider);">${f(x.k)} · ${esc(x.day)} · ${esc(x.sh)} · ${esc(x.loc)}${x.day === "שבת" ? " 🕯️" : ""}${window._isCalendarHoliday && window._isCalendarHoliday(x.k) ? " ✨" : ""}</div>`).join("") || "<i>אין</i>"}
+            ${log.map((x) => `<div style="padding:2px 0; border-bottom:1px dashed var(--md-divider);">${f(x.k)} · ${esc(x.day)} · ${esc(x.sh)} · ${esc(x.loc)} <small style="color:var(--md-text-secondary);">(${esc(x.t || "")})</small>${x.day === "שבת" ? " 🕯️" : ""}${window._isCalendarHoliday && window._isCalendarHoliday(x.k) ? " ✨" : ""}</div>`).join("") || "<i>אין</i>"}
             ${s.taskLog.length ? `<div style="margin-top:8px; font-weight:bold;">משימות (${s.taskLog.length}):</div>` + s.taskLog.slice().sort((a, b) => a.k.localeCompare(b.k)).map((t) => `<div style="padding:2px 0;">${f(t.k)} · ${esc(t.cat)}${t.done ? " ✔" : ""}</div>`).join("") : ""}
           </div></div>`;
         box.scrollIntoView({ behavior: "smooth", block: "nearest" });

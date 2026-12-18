@@ -2122,3 +2122,10 @@
         background: rgba(0, 0, 0, 0.25); border-radius: 14px; padding: 12px; margin: 6px 0 14px; font-size: 1.3rem;
       }
       #wrappedOverlay .wr-pair span { opacity: 0.8; }
+
+      #wrappedOverlay .wr-all {
+        display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center;
+        margin-top: 10px; font-size: 0.8rem;
+      }
+      #wrappedOverlay .wr-all span { width: 100%; opacity: 0.85; font-weight: 700; }
+      #wrappedOverlay .wr-all b { background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 3px 10px; font-weight: 700; }
