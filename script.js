@@ -984,6 +984,7 @@
         window._lastWorkerView = wv;
         try { window._applyWidgetPrefs(); } catch (e) {}
         if (typeof window.renderEmployeeSummary === "function") window.renderEmployeeSummary();
+        if (typeof window._syncWrappedButtons === "function") window._syncWrappedButtons();
       };
       (function () {
         const start = () => {
@@ -4119,6 +4120,335 @@ ${assigned.join("\n")}
           "data-tip",
           hidden ? "הצג שוב את משמרת ערב (ממוזערת השבוע)" : "מזער את משמרת ערב לשבוע הזה",
         );
+      };
+
+      // ===== 🎁 סיכום שנה ("Wrapped") — סטורי של שנת המשמרות =====
+      // תוספת בלבד: קורא לוחות שמורים מהענן (קריאה בלבד) ומציג סטורי.
+      // רק טכנאים + נחפפים (בלי מילואים/קבע). לעובדים מוצג רק כשהמנהל מפעיל
+      // בהגדרות (wrappedForWorkers) — עד אז רק המנהל רואה.
+      window.WRAPPED_YEAR = 2026;
+      window.WRAPPED_TYPES = ["טכנאי", "נחפף"];
+      window.wrappedForWorkers = window.wrappedForWorkers === true;
+      window._wrappedCache = {};
+
+      window._wrappedCanSee = function () {
+        if (!document.body.classList.contains("worker-view")) return true; // מנהל
+        if (window.isViewOnly) return false;
+        if (!window.wrappedForWorkers) return false;
+        const me = window.loggedInWorker || window.loggedInUser;
+        return !!(me && window.WRAPPED_TYPES.includes(me.type));
+      };
+      window._syncWrappedButtons = function () {
+        const wb = document.getElementById("wrappedWorkerBtn");
+        if (wb) wb.style.display = document.body.classList.contains("worker-view") && window._wrappedCanSee() ? "" : "none";
+        const cb = document.getElementById("wrappedForWorkersCb");
+        if (cb) cb.checked = window.wrappedForWorkers === true;
+      };
+      window.setWrappedForWorkers = function (on) {
+        window.wrappedForWorkers = !!on;
+        if (typeof window.saveToCloud === "function")
+          window.saveToCloud("wrappedForWorkers", !!on, { silent: true });
+        window._syncWrappedButtons();
+        window.toast(on ? "🎁 סיכום השנה גלוי עכשיו לטכנאים ולנחפפים." : "🎁 סיכום השנה מוסתר מהעובדים (רק אתה רואה).");
+      };
+
+      // חישוב הנתונים לשנה — פעם אחת לסשן (כל השבועות של השנה, עד היום)
+      window._computeWrapped = async function (year) {
+        if (window._wrappedCache[year]) return window._wrappedCache[year];
+        const fb = window._fbImports;
+        if (!fb || !window._firebaseDb) throw new Error("אין חיבור לענן");
+        const pad = (n) => String(n).padStart(2, "0");
+        const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const today = keyOf(new Date());
+        const yStart = `${year}-01-01`;
+        const yEnd = `${year}-12-31`;
+        const lastDay = today < yEnd ? today : yEnd;
+        // כל ראשון מהשבוע שמכיל את 1.1 ועד היום
+        const sundays = [];
+        const d0 = new Date(year, 0, 1);
+        d0.setDate(d0.getDate() - d0.getDay());
+        for (let d = new Date(d0); keyOf(d) <= lastDay; d.setDate(d.getDate() + 7)) sundays.push(new Date(d));
+        const snaps = await Promise.all(
+          sundays.map((sun) =>
+            fb.get(fb.ref(window._firebaseDb, "schedules/" + window.getWeekDbKey(sun)))
+              .then((s) => (s.exists() ? s.val() : null))
+              .catch(() => null),
+          ),
+        );
+        const staffById = {};
+        (window.globalStaff || []).forEach((e) => {
+          if (e && window.WRAPPED_TYPES.includes(e.type)) staffById[String(e.id)] = e;
+        });
+        const stats = {};
+        const blank = (e) => ({
+          id: String(e.id), name: e.name, type: e.type,
+          total: 0, nights: 0, days: 0, sats: 0, hols: 0, tasks: 0, taskCats: {},
+          loc: { [LOC_ZIRA]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 }, [LOC_MATAL]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 } },
+          _satDates: new Set(), _holDates: new Set(), _satLoc: {}, _holLoc: {},
+        });
+        const S = (id) => {
+          const e = staffById[String(id)];
+          if (!e) return null;
+          return (stats[e.id] = stats[e.id] || blank(e));
+        };
+        const isHol = (k) => {
+          const h = typeof window._isCalendarHoliday === "function" ? window._isCalendarHoliday(k) : null;
+          return !!h;
+        };
+        sundays.forEach((sun, wi) => {
+          const sched = snaps[wi];
+          if (!sched) return;
+          days.forEach((dayName, di) => {
+            const cd = new Date(sun);
+            cd.setDate(cd.getDate() + di);
+            const k = keyOf(cd);
+            if (k < yStart || k > lastDay) return;
+            const hol = isHol(k);
+            ["בוקר", "ערב", "לילה", "24 שעות"].forEach((sh) =>
+              baseLocs.forEach((loc) => {
+                const arr = sched[`${dayName}-${sh}`] && sched[`${dayName}-${sh}`][loc];
+                if (!arr) return;
+                (Array.isArray(arr) ? arr : Object.values(arr)).forEach((x) => {
+                  if (!x || x.id == null) return;
+                  const s = S(x.id);
+                  if (!s) return;
+                  const L = s.loc[loc];
+                  s.total++; L.total++;
+                  if (sh === "לילה" || sh === "24 שעות") { s.nights++; L.nights++; }
+                  else { s.days++; L.days++; }
+                  if (dayName === "שבת") {
+                    s._satDates.add(k);
+                    (s._satLoc[loc] = s._satLoc[loc] || new Set()).add(k);
+                  }
+                  if (hol) {
+                    s._holDates.add(k);
+                    (s._holLoc[loc] = s._holLoc[loc] || new Set()).add(k);
+                  }
+                });
+              }),
+            );
+          });
+        });
+        // משימות בשנה (עד היום) — לפי השם/המזהה של המשתתפים
+        const byName = {};
+        Object.values(staffById).forEach((e) => (byName[e.name] = e));
+        (window.systemTasks || []).forEach((t) => {
+          if (!t || !t.date || t.date < yStart || t.date > lastDay) return;
+          const names = (t.assignees || []).map((a) => a && a.name).filter(Boolean);
+          if (!names.length && t.assignee) names.push(t.assignee);
+          new Set(names).forEach((nm) => {
+            const e = byName[nm];
+            if (!e) return;
+            const s = S(e.id);
+            s.tasks++;
+            const c = t.category || "משימה";
+            s.taskCats[c] = (s.taskCats[c] || 0) + 1;
+          });
+        });
+        // כולל גם מי שלא עשה כלום (כדי שיהיה לו סיכום)
+        Object.values(staffById).forEach((e) => { if (e.archived !== true) S(e.id); });
+        Object.values(stats).forEach((s) => {
+          s.sats = s._satDates.size;
+          s.hols = s._holDates.size;
+          [LOC_ZIRA, LOC_MATAL].forEach((l) => {
+            s.loc[l].sats = s._satLoc[l] ? s._satLoc[l].size : 0;
+            s.loc[l].hols = s._holLoc[l] ? s._holLoc[l].size : 0;
+          });
+        });
+        const res = { year, lastDay, list: Object.values(stats) };
+        window._wrappedCache[year] = res;
+        return res;
+      };
+
+      // דירוג לפי מדד (overall או במיקום)
+      window._wrapTop = function (list, metric, loc, n) {
+        const val = (s) => (loc ? s.loc[loc][metric] : s[metric]) || 0;
+        return list
+          .filter((s) => val(s) > 0)
+          .sort((a, b) => val(b) - val(a) || a.name.localeCompare(b.name, "he"))
+          .slice(0, n || 3)
+          .map((s) => ({ name: s.name, v: val(s), id: s.id }));
+      };
+      window._wrapRank = function (list, metric, id) {
+        const sorted = list.slice().sort((a, b) => (b[metric] || 0) - (a[metric] || 0));
+        const me = sorted.find((s) => s.id === String(id));
+        if (!me || !me[metric]) return null;
+        return 1 + sorted.filter((s) => (s[metric] || 0) > me[metric]).length;
+      };
+
+      window.WRAP_CATS = [
+        { m: "total", title: "מלכי המשמרות", icon: "🏆", unit: "משמרות", bg: "linear-gradient(160deg,#1db954,#0b6b30)", perLoc: true },
+        { m: "nights", title: "ינשופי הלילה", icon: "🌙", unit: "לילות", bg: "linear-gradient(160deg,#4338ca,#111827)", perLoc: true },
+        { m: "days", title: "אנשי היום", icon: "☀️", unit: "משמרות יום", bg: "linear-gradient(160deg,#f59e0b,#ea580c)", perLoc: true },
+        { m: "tasks", title: "אלופי המשימות", icon: "📋", unit: "משימות", bg: "linear-gradient(160deg,#ec4899,#7c3aed)", perLoc: false },
+        { m: "sats", title: "שומרי השבת", icon: "🕯️", unit: "שבתות", bg: "linear-gradient(160deg,#0ea5e9,#1e3a8a)", perLoc: true },
+        { m: "hols", title: "גיבורי החגים", icon: "✨", unit: "ימי חג", bg: "linear-gradient(160deg,#a855f7,#be185d)", perLoc: true },
+      ];
+
+      window._wrapSlides = function (data, empId) {
+        const esc = window.escapeHtml;
+        const Y = data.year;
+        const num = (n, cls) => `<div class="wr-big ${cls || ""}" data-count="${n}">0</div>`;
+        const slides = [];
+        const me = empId != null ? data.list.find((s) => s.id === String(empId)) : null;
+        const through = data.lastDay.split("-").reverse().join(".");
+
+        if (me) {
+          const first = esc(me.name.split(" ")[0]);
+          slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
+            `<div class="wr-kicker">ה-${Y} שלך</div><div class="wr-title">היי ${first} 👋</div><div class="wr-sub">שנה שלמה של משמרות, לילות, שבתות ומשימות.<br>בוא נראה מה עשית.</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+          const z = me.loc[LOC_ZIRA].total, mt = me.loc[LOC_MATAL].total;
+          slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
+            `<div class="wr-kicker">השנה עשית</div>${num(me.total)}<div class="wr-unit">משמרות</div>
+             <div class="wr-split"><div><b data-count="${z}">0</b><span>זירה</span></div><div><b data-count="${mt}">0</b><span>מת"ל</span></div></div>
+             <div class="wr-sub">${z === mt ? "איזון מושלם בין המיקומים 👌" : `הבית שלך: <b>${z > mt ? "זירה" : 'מת"ל'}</b>`}</div>` });
+          slides.push({ bg: "linear-gradient(160deg,#312e81,#0f172a)", html:
+            `<div class="wr-kicker">יום או לילה?</div>
+             <div class="wr-duo"><div><div class="wr-emoji">🌙</div>${num(me.nights, "wr-mid")}<span>לילות</span></div><div><div class="wr-emoji">☀️</div>${num(me.days, "wr-mid")}<span>משמרות יום</span></div></div>
+             <div class="wr-sub">${me.nights > me.days ? "אתה בפירוש ינשוף לילה 🦉" : me.nights === me.days ? "חצי ינשוף, חצי ציפור בוקר" : "ציפור בוקר מוצהרת 🐦"}</div>` });
+          slides.push({ bg: "linear-gradient(160deg,#0ea5e9,#7c3aed)", html:
+            `<div class="wr-kicker">כשכולם בבית</div>
+             <div class="wr-duo"><div><div class="wr-emoji">🕯️</div>${num(me.sats, "wr-mid")}<span>שבתות</span></div><div><div class="wr-emoji">✨</div>${num(me.hols, "wr-mid")}<span>ימי חג</span></div></div>
+             <div class="wr-sub">${me.sats + me.hols ? "תודה שהחזקת את המקום 💙" : "השנה דווקא יצא לך לנוח בסופ\"שים 😎"}</div>` });
+          const topCat = Object.entries(me.taskCats).sort((a, b) => b[1] - a[1])[0];
+          slides.push({ bg: "linear-gradient(160deg,#ec4899,#f59e0b)", html:
+            `<div class="wr-kicker">מעבר למשמרות</div>${num(me.tasks)}<div class="wr-unit">משימות</div>
+             <div class="wr-sub">${topCat ? `הכי הרבה: <b>${esc(topCat[0])}</b> (${topCat[1]})` : "השנה בלי משימות — אולי בשנה הבאה 😉"}</div>` });
+          const ranks = window.WRAP_CATS.map((c) => ({ c, r: window._wrapRank(data.list, c.m, me.id) })).filter((x) => x.r);
+          slides.push({ bg: "linear-gradient(160deg,#1db954,#065f46)", html:
+            `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${data.list.length}</div>
+             <div class="wr-ranks">${ranks.length ? ranks.map((x) => `<div class="wr-rank"><span>${x.c.icon} ${x.c.unit}</span><b>#${x.r}</b></div>`).join("") : `<div class="wr-sub">עוד אין מספיק נתונים</div>`}</div>` });
+        } else {
+          slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
+            `<div class="wr-kicker">סיכום שנה</div><div class="wr-title">${Y} במשמרות 🎉</div><div class="wr-sub">טכנאים ונחפפים · נכון ל-${through}</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+          const tot = data.list.reduce((a, s) => a + s.total, 0);
+          const nts = data.list.reduce((a, s) => a + s.nights, 0);
+          slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
+            `<div class="wr-kicker">ביחד עשינו</div>${num(tot)}<div class="wr-unit">משמרות</div><div class="wr-sub">מתוכן <b>${nts}</b> לילות 🌙</div>` });
+        }
+
+        // היכל התהילה — טופ כללי (שני המיקומים) + מקום ראשון בכל מיקום
+        window.WRAP_CATS.forEach((c) => {
+          const top = window._wrapTop(data.list, c.m, null, 3);
+          const pod = top.length
+            ? `<div class="wr-podium">${top
+                .map((t, i) => `<div class="wr-p wr-p${i + 1}${me && t.id === me.id ? " wr-me" : ""}"><div class="wr-medal">${["🥇", "🥈", "🥉"][i]}</div><div class="wr-pname">${esc(t.name)}</div><div class="wr-pval">${t.v}</div></div>`)
+                .join("")}</div>`
+            : `<div class="wr-sub">אין עדיין נתונים</div>`;
+          let locs = "";
+          if (c.perLoc) {
+            locs = `<div class="wr-locs">${[LOC_ZIRA, LOC_MATAL]
+              .map((l) => {
+                const w = window._wrapTop(data.list, c.m, l, 1)[0];
+                return `<div class="wr-loc${me && w && w.id === me.id ? " wr-me" : ""}"><span>👑 ${l === LOC_ZIRA ? "זירה" : 'מת"ל'}</span><b>${w ? esc(w.name) : "—"}</b><small>${w ? w.v + " " + c.unit : ""}</small></div>`;
+              })
+              .join("")}</div>`;
+          }
+          slides.push({ bg: c.bg, html: `<div class="wr-kicker">היכל התהילה ${Y}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit}</div>${pod}${locs}` });
+        });
+
+        slides.push({ bg: "linear-gradient(160deg,#121212,#1db954)", html:
+          `<div class="wr-title">תודה על ${Y} 💚</div><div class="wr-sub">${me ? "על כל משמרת, כל לילה וכל שבת." : "לכל מי שהחזיק את המשמרות השנה."}<br>נתראה ב-${Y + 1}!</div><div class="wr-foot">נתונים מהלוחות השמורים · עד ${through}</div>` });
+        return slides;
+      };
+
+      // נגן הסטורי: פסי התקדמות, הקשה שמאלה = הבא, ימינה = הקודם, החלקה,
+      // חיצים במקלדת, מעבר אוטומטי.
+      window._wrapPlay = function (slides) {
+        let ov = document.getElementById("wrappedOverlay");
+        if (ov) ov.remove();
+        ov = document.createElement("div");
+        ov.id = "wrappedOverlay";
+        ov.innerHTML = `<div class="wr-story"><div class="wr-bars">${slides.map(() => `<span><i></i></span>`).join("")}</div>
+          <button class="wr-close" aria-label="סגור">✕</button><div class="wr-slide"></div>
+          <div class="wr-tap wr-prev"></div><div class="wr-tap wr-next"></div></div>`;
+        document.body.appendChild(ov);
+        const story = ov.querySelector(".wr-story");
+        const slideEl = ov.querySelector(".wr-slide");
+        const bars = Array.from(ov.querySelectorAll(".wr-bars i"));
+        const DUR = 7000;
+        let idx = 0, timer = null;
+        const close = () => { clearTimeout(timer); document.removeEventListener("keydown", onKey); ov.remove(); };
+        const countUp = () =>
+          slideEl.querySelectorAll("[data-count]").forEach((el) => {
+            const target = Number(el.getAttribute("data-count")) || 0;
+            const t0 = performance.now();
+            const step = (t) => {
+              const p = Math.min(1, (t - t0) / 1100);
+              el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+              if (p < 1 && document.body.contains(el)) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
+        const show = (i) => {
+          if (i < 0) i = 0;
+          if (i >= slides.length) return close();
+          idx = i;
+          story.style.background = slides[i].bg;
+          slideEl.innerHTML = `<div class="wr-in">${slides[i].html}</div>`;
+          bars.forEach((b, j) => {
+            b.style.transition = "none";
+            b.style.width = j < i ? "100%" : "0%";
+          });
+          void bars[i].offsetWidth;
+          bars[i].style.transition = `width ${DUR}ms linear`;
+          bars[i].style.width = "100%";
+          countUp();
+          clearTimeout(timer);
+          timer = setTimeout(() => show(idx + 1), DUR);
+        };
+        const onKey = (e) => {
+          if (e.key === "Escape") close();
+          else if (e.key === "ArrowLeft") show(idx + 1);
+          else if (e.key === "ArrowRight") show(idx - 1);
+        };
+        document.addEventListener("keydown", onKey);
+        ov.querySelector(".wr-close").addEventListener("click", close);
+        ov.querySelector(".wr-next").addEventListener("click", () => show(idx + 1));
+        ov.querySelector(".wr-prev").addEventListener("click", () => show(idx - 1));
+        let sx = null;
+        story.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; }, { passive: true });
+        story.addEventListener("touchend", (e) => {
+          if (sx == null) return;
+          const dx = e.changedTouches[0].clientX - sx;
+          sx = null;
+          if (Math.abs(dx) > 50) show(idx + (dx > 0 ? -1 : 1));
+        });
+        ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+        show(0);
+      };
+
+      // פתיחה: empId = עובד מסוים; בלי — מנהל בוחר (כללי / עובד), עובד = עצמו
+      window.openWrapped = async function (empId) {
+        if (!window._wrappedCanSee()) { window.toast("סיכום השנה עוד לא זמין."); return; }
+        const isWorker = document.body.classList.contains("worker-view");
+        if (isWorker) {
+          const me = window.loggedInWorker || window.loggedInUser;
+          empId = me ? me.id : null;
+        } else if (empId === undefined) {
+          const opts = [{ label: "🏆 סיכום כללי — היכל התהילה", value: "__all__" }].concat(
+            (window.globalStaff || [])
+              .filter((e) => window.WRAPPED_TYPES.includes(e.type) && e.archived !== true)
+              .sort((a, b) => a.name.localeCompare(b.name, "he"))
+              .map((e) => ({ label: `🎁 ${e.name}`, value: String(e.id) })),
+          );
+          const ch = await window.choiceDialog({ title: `🎁 סיכום ${window.WRAPPED_YEAR}`, message: "איזה סיכום להציג?", options: opts });
+          if (!ch) return;
+          empId = ch === "__all__" ? null : ch;
+        }
+        window.toast("🎁 מכין את סיכום השנה...");
+        let data;
+        try {
+          data = await window._computeWrapped(window.WRAPPED_YEAR);
+        } catch (e) {
+          window.toast("שגיאה בטעינת סיכום השנה: " + (e.message || e));
+          return;
+        }
+        if (empId != null && !data.list.find((s) => s.id === String(empId))) {
+          window.toast("סיכום השנה זמין לטכנאים ונחפפים בלבד.");
+          return;
+        }
+        window._wrapPlay(window._wrapSlides(data, empId));
       };
 
       // ===== מיון וסינון לטבלאות עמוד המשימות =====
@@ -9885,6 +10215,11 @@ ${assigned.join("\n")}
         let holPending = empHolidays.filter((l) => !l.completed);
 
         let html = "";
+
+        // 🎁 סיכום השנה (Wrapped) — לטכנאים/נחפפים, כשמותר לראות
+        const _wrE = (window.staff || []).find((e) => e.name === name);
+        if (_wrE && window.WRAPPED_TYPES && window.WRAPPED_TYPES.includes(_wrE.type) && window._wrappedCanSee())
+          html += `<button class="btn btn-contained" style="width:100%; margin-bottom:12px; background:linear-gradient(90deg,#1db954,#7c3aed); font-weight:bold;" onclick="window.openWrapped('${_wrE.id}')">🎁 סיכום ${window.WRAPPED_YEAR} של ${window.escapeHtml(_wrE.name)}</button>`;
 
         // סיכום מהיר
         html += `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">

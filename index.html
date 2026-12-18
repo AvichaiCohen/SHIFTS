@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20260828z";
+        var BUILD = "20261218a";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -866,6 +866,13 @@
               window.renderSwapRequestsManager();
           });
 
+          // סיכום שנה — האם גלוי לעובדים (ברירת מחדל: לא)
+          onValue(ref(db, "wrappedForWorkers"), (snapshot) => {
+            window.wrappedForWorkers = snapshot.exists() && snapshot.val() === true;
+            if (typeof window._syncWrappedButtons === "function") window._syncWrappedButtons();
+            if (typeof window.renderEmployeeSummary === "function") window.renderEmployeeSummary();
+          });
+
           // חמשוש בזירה כברירת מחדל (ריק = פעיל)
           onValue(ref(db, "ziraKhamshushDefault"), (snapshot) => {
             window.ziraKhamshushDefault = snapshot.exists() ? snapshot.val() !== false : true;
@@ -926,7 +933,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20260828z" />
+    <link rel="stylesheet" href="style.css?v=20261218a" />
   </head>
   <body>
     <div
@@ -1427,6 +1434,7 @@
               <button class="tb-icon" style="--tb-accent: var(--md-primary)" onclick="window.generate(true)" data-tip="השלם חוסרים בלוח">🧩</button>
               <button class="tb-icon" style="--tb-accent: var(--md-secondary)" onclick="window.generate(false)" data-tip="צור לוח מחדש (דורס)">🔄</button>
               <button class="tb-icon tb-keep-mobile" id="eveningToggleBtn" style="--tb-accent: #b45309" onclick="window.toggleEveningShift()" data-tip="מזער את משמרת ערב לשבוע הזה">🌆<span class="tb-label">ערב</span></button>
+              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #1db954" onclick="window.openWrapped()" data-tip="סיכום שנה (Wrapped) — כרגע רק אתה רואה">🎁<span class="tb-label">2026</span></button>
               <button class="tb-icon tb-keep-mobile" style="--tb-accent: #2563eb" onclick="window.openShiftSearch()" data-tip="חיפוש משמרת לפי תאריך, משמרת ומיקום">🔍<span class="tb-label">חיפוש</span></button>
               <button class="tb-icon tb-keep-mobile" id="khamshushToggleBtn" style="--tb-accent: #15803d" onclick="window.toggleZiraKhamshush()" data-tip='סופ"ש זירה = חמשוש'>🏕️<span class="tb-label">חמשוש</span></button>
               <button class="tb-icon tb-keep-mobile" style="--tb-accent: #475569" onclick="window.openNoScheduleDialog()" data-tip="מי לא נכנס לשיבוץ האוטומטי (למשל נחפפים)">🚫<span class="tb-label">לא לשבץ</span></button>
@@ -1551,6 +1559,14 @@
               flex-wrap: wrap;
             "
           >
+            <button
+              id="wrappedWorkerBtn"
+              class="btn btn-contained"
+              style="display: none; background: linear-gradient(90deg, #1db954, #7c3aed); flex: 1; min-width: 200px; font-weight: bold"
+              onclick="window.openWrapped()"
+            >
+              🎁 ה-2026 שלי
+            </button>
             <button
               class="btn btn-contained worker-only"
               style="background: #c2410c; flex: 1; min-width: 200px"
@@ -2847,6 +2863,21 @@
               </button>
             </div>
             <div id="holidayCalendarList"></div>
+          </div>
+
+          <div
+            class="card-paper super-only"
+            id="wrappedSettingsWrapper"
+            style="border-left: 4px solid #1db954; margin-top: 20px"
+          >
+            <h3 style="color: #15803d; margin-top: 0">🎁 סיכום שנה (Wrapped)</h3>
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer">
+              <input type="checkbox" id="wrappedForWorkersCb" style="width: 18px; height: 18px" onchange="window.setWrappedForWorkers(this.checked)" />
+              <span>הצג את סיכום השנה לטכנאים ולנחפפים</span>
+            </label>
+            <p style="font-size: 0.82rem; color: var(--md-text-secondary); margin: 8px 0 0">
+              כבוי = רק אתה רואה (כפתור 🎁 בסרגל הלוח). כשתדליק — כל טכנאי/נחפף יקבל כפתור "🎁 ה-2026 שלי" בלוח ובסיכום העובד.
+            </p>
           </div>
 
           <div
@@ -5316,6 +5347,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20260828z"></script>
+    <script src="script.js?v=20261218a"></script>
   </body>
 </html>
