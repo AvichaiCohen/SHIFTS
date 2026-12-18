@@ -2116,3 +2116,9 @@
       }
       #wrappedOverlay .wr-loc b { font-size: 1.05rem; }
       #wrappedOverlay .wr-me { outline: 3px solid #fff; }
+
+      #wrappedOverlay .wr-pair {
+        display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+        background: rgba(0, 0, 0, 0.25); border-radius: 14px; padding: 12px; margin: 6px 0 14px; font-size: 1.3rem;
+      }
+      #wrappedOverlay .wr-pair span { opacity: 0.8; }

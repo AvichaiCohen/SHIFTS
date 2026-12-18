@@ -4168,11 +4168,12 @@ ${assigned.join("\n")}
         const d0 = new Date(year, 0, 1);
         d0.setDate(d0.getDate() - d0.getDay());
         for (let d = new Date(d0); keyOf(d) <= lastDay; d.setDate(d.getDate() + 7)) sundays.push(new Date(d));
+        const weekStatus = []; // לאימות: לכל שבוע — נטען / אין לוח / שגיאה
         const snaps = await Promise.all(
-          sundays.map((sun) =>
+          sundays.map((sun, i) =>
             fb.get(fb.ref(window._firebaseDb, "schedules/" + window.getWeekDbKey(sun)))
-              .then((s) => (s.exists() ? s.val() : null))
-              .catch(() => null),
+              .then((s) => { weekStatus[i] = s.exists() ? "ok" : "none"; return s.exists() ? s.val() : null; })
+              .catch(() => { weekStatus[i] = "error"; return null; }),
           ),
         );
         const staffById = {};
@@ -4185,7 +4186,10 @@ ${assigned.join("\n")}
           total: 0, nights: 0, days: 0, sats: 0, hols: 0, tasks: 0, taskCats: {},
           loc: { [LOC_ZIRA]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 }, [LOC_MATAL]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 } },
           _satDates: new Set(), _holDates: new Set(), _satLoc: {}, _holLoc: {},
+          log: [], taskLog: [], partners: {},
         });
+        // זוגות: מי היה יחד באותה משמרת ובאותו מיקום
+        const pairs = {};
         const S = (id) => {
           const e = staffById[String(id)];
           if (!e) return null;
@@ -4208,10 +4212,16 @@ ${assigned.join("\n")}
               baseLocs.forEach((loc) => {
                 const arr = sched[`${dayName}-${sh}`] && sched[`${dayName}-${sh}`][loc];
                 if (!arr) return;
+                const isNightSh = sh === "לילה" || sh === "24 שעות";
+                const seen = new Set();
+                const inSlot = [];
                 (Array.isArray(arr) ? arr : Object.values(arr)).forEach((x) => {
                   if (!x || x.id == null) return;
                   const s = S(x.id);
-                  if (!s) return;
+                  if (!s || seen.has(s.id)) return; // אותו עובד פעמיים באותה משבצת — נספר פעם אחת
+                  seen.add(s.id);
+                  inSlot.push(s);
+                  s.log.push({ k, day: dayName, sh, loc });
                   const L = s.loc[loc];
                   s.total++; L.total++;
                   if (sh === "לילה" || sh === "24 שעות") { s.nights++; L.nights++; }
@@ -4225,6 +4235,20 @@ ${assigned.join("\n")}
                     (s._holLoc[loc] = s._holLoc[loc] || new Set()).add(k);
                   }
                 });
+                for (let i = 0; i < inSlot.length; i++)
+                  for (let j = i + 1; j < inSlot.length; j++) {
+                    const a = inSlot[i], b = inSlot[j];
+                    const pk = [a.id, b.id].sort().join("|");
+                    const P = (pairs[pk] = pairs[pk] || { a: a.id, b: b.id, total: 0, nights: 0, days: 0, loc: {} });
+                    P.total++;
+                    if (isNightSh) P.nights++; else P.days++;
+                    P.loc[loc] = (P.loc[loc] || 0) + 1;
+                    [[a, b], [b, a]].forEach(([x, y]) => {
+                      const q = (x.partners[y.id] = x.partners[y.id] || { total: 0, nights: 0, days: 0 });
+                      q.total++;
+                      if (isNightSh) q.nights++; else q.days++;
+                    });
+                  }
               }),
             );
           });
@@ -4234,13 +4258,17 @@ ${assigned.join("\n")}
         Object.values(staffById).forEach((e) => (byName[e.name] = e));
         (window.systemTasks || []).forEach((t) => {
           if (!t || !t.date || t.date < yStart || t.date > lastDay) return;
-          const names = (t.assignees || []).map((a) => a && a.name).filter(Boolean);
-          if (!names.length && t.assignee) names.push(t.assignee);
-          new Set(names).forEach((nm) => {
-            const e = byName[nm];
-            if (!e) return;
+          const emps = new Map();
+          (t.assignees || []).forEach((a) => {
+            if (!a) return;
+            const e = (a.id != null && staffById[String(a.id)]) || byName[a.name];
+            if (e) emps.set(String(e.id), e);
+          });
+          if (!emps.size && t.assignee && byName[t.assignee]) emps.set(String(byName[t.assignee].id), byName[t.assignee]);
+          emps.forEach((e) => {
             const s = S(e.id);
             s.tasks++;
+            s.taskLog.push({ k: t.date, cat: t.category || "משימה", done: !!t.completed });
             const c = t.category || "משימה";
             s.taskCats[c] = (s.taskCats[c] || 0) + 1;
           });
@@ -4255,7 +4283,14 @@ ${assigned.join("\n")}
             s.loc[l].hols = s._holLoc[l] ? s._holLoc[l].size : 0;
           });
         });
-        const res = { year, lastDay, list: Object.values(stats) };
+        const nameOf = (id) => (stats[id] ? stats[id].name : "");
+        const pairList = Object.values(pairs)
+          .map((p) => Object.assign(p, { an: nameOf(p.a), bn: nameOf(p.b) }))
+          .sort((x, y) => y.total - x.total || x.an.localeCompare(y.an, "he"));
+        const res = {
+          year, lastDay, list: Object.values(stats), pairs: pairList,
+          weeks: sundays.map((sun, i) => ({ key: window.getWeekDbKey(sun), label: window.formatWeekString(sun), status: weekStatus[i] })),
+        };
         window._wrappedCache[year] = res;
         return res;
       };
@@ -4274,6 +4309,18 @@ ${assigned.join("\n")}
         const me = sorted.find((s) => s.id === String(id));
         if (!me || !me[metric]) return null;
         return 1 + sorted.filter((s) => (s[metric] || 0) > me[metric]).length;
+      };
+
+      // הפרטנר הכי תדיר / הכי פחות תדיר (מבין מי שעבד איתו לפחות פעם אחת)
+      window._wrapPartners = function (data, me) {
+        const arr = Object.keys(me.partners || {})
+          .map((id) => {
+            const o = data.list.find((x) => x.id === id);
+            return o ? Object.assign({ id, name: o.name }, me.partners[id]) : null;
+          })
+          .filter(Boolean)
+          .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "he"));
+        return { most: arr[0] || null, least: arr.length > 1 ? arr[arr.length - 1] : null, count: arr.length };
       };
 
       window.WRAP_CATS = [
@@ -4314,6 +4361,14 @@ ${assigned.join("\n")}
           slides.push({ bg: "linear-gradient(160deg,#ec4899,#f59e0b)", html:
             `<div class="wr-kicker">מעבר למשמרות</div>${num(me.tasks)}<div class="wr-unit">משימות</div>
              <div class="wr-sub">${topCat ? `הכי הרבה: <b>${esc(topCat[0])}</b> (${topCat[1]})` : "השנה בלי משימות — אולי בשנה הבאה 😉"}</div>` });
+          const pp = window._wrapPartners(data, me);
+          slides.push({ bg: "linear-gradient(160deg,#f43f5e,#7c2d12)", html: pp.most
+            ? `<div class="wr-kicker">הפרטנר/ית שלך ל-${Y}</div><div class="wr-emoji" style="font-size:3rem;">🤝</div>
+               <div class="wr-title">${esc(pp.most.name)}</div>${num(pp.most.total, "wr-mid")}<div class="wr-unit">משמרות ביחד</div>
+               <div class="wr-split"><div><b>${pp.most.days}</b><span>☀️ יום</span></div><div><b>${pp.most.nights}</b><span>🌙 לילה</span></div></div>
+               ${pp.least ? `<div class="wr-sub">והכי פחות: <b>${esc(pp.least.name)}</b> — ${pp.least.total === 1 ? "משמרת אחת" : pp.least.total + " משמרות"} ביחד 👀</div>` : ""}
+               <div class="wr-foot" style="margin-top:12px;">עבדת השנה עם ${pp.count} אנשים שונים</div>`
+            : `<div class="wr-kicker">הפרטנר/ית שלך</div><div class="wr-sub">לא נמצאו משמרות משותפות השנה.</div>` });
           const ranks = window.WRAP_CATS.map((c) => ({ c, r: window._wrapRank(data.list, c.m, me.id) })).filter((x) => x.r);
           slides.push({ bg: "linear-gradient(160deg,#1db954,#065f46)", html:
             `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${data.list.length}</div>
@@ -4346,6 +4401,19 @@ ${assigned.join("\n")}
           }
           slides.push({ bg: c.bg, html: `<div class="wr-kicker">היכל התהילה ${Y}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit}</div>${pod}${locs}` });
         });
+
+        // הזוג של השנה — הכי הרבה משמרות ביחד, עם פילוח יום/לילה
+        const tp = data.pairs || [];
+        if (tp.length) {
+          const p1 = tp[0];
+          const isMe = (p) => me && (p.a === me.id || p.b === me.id);
+          slides.push({ bg: "linear-gradient(160deg,#f43f5e,#9333ea)", html:
+            `<div class="wr-kicker">היכל התהילה ${Y}</div><div class="wr-title">🤝 הזוג של השנה</div>
+             <div class="wr-pair${isMe(p1) ? " wr-me" : ""}"><b>${esc(p1.an)}</b><span>&</span><b>${esc(p1.bn)}</b></div>
+             ${num(p1.total, "wr-mid")}<div class="wr-unit">משמרות ביחד</div>
+             <div class="wr-split"><div><b>${p1.days}</b><span>☀️ יום</span></div><div><b>${p1.nights}</b><span>🌙 לילה</span></div></div>
+             ${tp.length > 1 ? `<div class="wr-ranks" style="margin-top:14px;">${tp.slice(1, 3).map((p, i) => `<div class="wr-rank${isMe(p) ? " wr-me" : ""}"><span>${["🥈", "🥉"][i]} ${esc(p.an)} & ${esc(p.bn)}</span><b>${p.total}</b></div>`).join("")}</div>` : ""}` });
+        }
 
         slides.push({ bg: "linear-gradient(160deg,#121212,#1db954)", html:
           `<div class="wr-title">תודה על ${Y} 💚</div><div class="wr-sub">${me ? "על כל משמרת, כל לילה וכל שבת." : "לכל מי שהחזיק את המשמרות השנה."}<br>נתראה ב-${Y + 1}!</div><div class="wr-foot">נתונים מהלוחות השמורים · עד ${through}</div>` });
@@ -4418,6 +4486,79 @@ ${assigned.join("\n")}
         show(0);
       };
 
+      // ===== 🔎 אימות נתוני סיכום השנה (מנהל) =====
+      // מציג בדיוק מה נספר: אילו שבועות נטענו, טבלת מספרים לכל עובד, ולחיצה
+      // על עובד → רשימת כל משמרת/משימה שנספרה לו, להשוואה מול הלוח.
+      window.openWrappedAudit = async function () {
+        let data;
+        try { data = await window._computeWrapped(window.WRAPPED_YEAR); }
+        catch (e) { window.toast("שגיאה: " + (e.message || e)); return; }
+        const esc = window.escapeHtml;
+        const f = (k) => String(k).split("-").reverse().join(".");
+        const ok = data.weeks.filter((w) => w.status === "ok").length;
+        const none = data.weeks.filter((w) => w.status === "none");
+        const err = data.weeks.filter((w) => w.status === "error");
+        const rows = data.list
+          .slice()
+          .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "he"))
+          .map((s) => `<tr style="cursor:pointer; border-bottom:1px solid var(--md-divider);" onclick="window._wrappedAuditEmp('${s.id}')">
+            <td style="padding:5px;"><b>${esc(s.name)}</b><br><small style="color:var(--md-text-secondary);">${esc(s.type)}</small></td>
+            <td style="text-align:center;">${s.total}</td><td style="text-align:center;">${s.loc[LOC_ZIRA].total}</td><td style="text-align:center;">${s.loc[LOC_MATAL].total}</td>
+            <td style="text-align:center;">${s.nights}</td><td style="text-align:center;">${s.days}</td><td style="text-align:center;">${s.sats}</td>
+            <td style="text-align:center;">${s.hols}</td><td style="text-align:center;">${s.tasks}</td></tr>`)
+          .join("");
+        const pairRows = (data.pairs || []).slice(0, 10)
+          .map((p) => `<tr style="border-bottom:1px solid var(--md-divider);"><td style="padding:5px;">${esc(p.an)} & ${esc(p.bn)}</td><td style="text-align:center;">${p.total}</td><td style="text-align:center;">${p.days}</td><td style="text-align:center;">${p.nights}</td></tr>`)
+          .join("");
+        let ov = document.getElementById("wrappedAuditOverlay");
+        if (ov) ov.remove();
+        ov = document.createElement("div");
+        ov.id = "wrappedAuditOverlay";
+        ov.className = "app-dialog-overlay";
+        ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+        ov.innerHTML = `<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:760px;">
+          <h3>🔎 אימות נתוני סיכום ${data.year}</h3>
+          <p class="app-dialog-msg" style="font-size:0.85rem;">
+            נספר: 1.1.${data.year} – ${f(data.lastDay)} · טכנאים ונחפפים בלבד (לפי הסוג הנוכחי במאגר).<br>
+            שבועות: <b style="color:#16a34a;">${ok} נטענו</b>${none.length ? ` · <b style="color:var(--md-warning);">${none.length} בלי לוח שמור</b> (${none.map((w) => esc(w.label)).join(", ")})` : ""}${err.length ? ` · <b style="color:var(--md-error);">${err.length} שגיאת טעינה</b> (${err.map((w) => esc(w.label)).join(", ")})` : ""}<br>
+            לילה = לילה/24ש · יום = בוקר/ערב · שבתות/חגים = מספר ימים שונים (לא משמרות) · חג = "חג" מלוח החגים (לא יום ציון). לחץ על עובד לפירוט מלא.
+          </p>
+          <div style="max-height:45vh; overflow:auto;">
+            <table class="mobile-card-table" style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
+              <tr style="background:var(--md-bg);"><th>עובד</th><th>משמרות</th><th>זירה</th><th>מת"ל</th><th>לילות</th><th>יום</th><th>שבתות</th><th>חגים</th><th>משימות</th></tr>${rows}
+            </table>
+            <h4 style="margin:14px 0 6px;">🤝 10 הזוגות המובילים</h4>
+            <table style="width:100%; text-align:right; border-collapse:collapse; font-size:0.85rem;">
+              <tr style="background:var(--md-bg);"><th>זוג</th><th>ביחד</th><th>יום</th><th>לילה</th></tr>${pairRows || "<tr><td colspan='4'>אין</td></tr>"}
+            </table>
+          </div>
+          <div id="wrappedAuditDetail"></div>
+          <div class="app-dialog-actions">
+            <button class="btn btn-outlined" onclick="window._wrappedCache={}; document.getElementById('wrappedAuditOverlay').remove(); window.openWrappedAudit();">🔄 טען מחדש מהענן</button>
+            <button class="btn btn-outlined" onclick="document.getElementById('wrappedAuditOverlay').remove()">סגור</button>
+          </div>
+        </div>`;
+        document.body.appendChild(ov);
+      };
+      window._wrappedAuditEmp = function (id) {
+        const data = window._wrappedCache[window.WRAPPED_YEAR];
+        const s = data && data.list.find((x) => x.id === String(id));
+        const box = document.getElementById("wrappedAuditDetail");
+        if (!s || !box) return;
+        const esc = window.escapeHtml;
+        const f = (k) => String(k).split("-").reverse().join(".");
+        const log = s.log.slice().sort((a, b) => a.k.localeCompare(b.k));
+        const pp = window._wrapPartners(data, s);
+        box.innerHTML = `<div style="margin-top:12px; border-top:2px solid var(--md-divider); padding-top:10px;">
+          <b>📋 ${esc(s.name)} — ${log.length} משמרות שנספרו</b>
+          ${pp.most ? `<div style="font-size:0.82rem; margin:4px 0;">🤝 הכי הרבה עם <b>${esc(pp.most.name)}</b> (${pp.most.total}: ${pp.most.days} יום / ${pp.most.nights} לילה)${pp.least ? ` · הכי פחות: <b>${esc(pp.least.name)}</b> (${pp.least.total})` : ""}</div>` : ""}
+          <div style="max-height:30vh; overflow:auto; font-size:0.8rem; margin-top:6px;">
+            ${log.map((x) => `<div style="padding:2px 0; border-bottom:1px dashed var(--md-divider);">${f(x.k)} · ${esc(x.day)} · ${esc(x.sh)} · ${esc(x.loc)}${x.day === "שבת" ? " 🕯️" : ""}${window._isCalendarHoliday && window._isCalendarHoliday(x.k) ? " ✨" : ""}</div>`).join("") || "<i>אין</i>"}
+            ${s.taskLog.length ? `<div style="margin-top:8px; font-weight:bold;">משימות (${s.taskLog.length}):</div>` + s.taskLog.slice().sort((a, b) => a.k.localeCompare(b.k)).map((t) => `<div style="padding:2px 0;">${f(t.k)} · ${esc(t.cat)}${t.done ? " ✔" : ""}</div>`).join("") : ""}
+          </div></div>`;
+        box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      };
+
       // פתיחה: empId = עובד מסוים; בלי — מנהל בוחר (כללי / עובד), עובד = עצמו
       window.openWrapped = async function (empId) {
         if (!window._wrappedCanSee()) { window.toast("סיכום השנה עוד לא זמין."); return; }
@@ -4426,7 +4567,10 @@ ${assigned.join("\n")}
           const me = window.loggedInWorker || window.loggedInUser;
           empId = me ? me.id : null;
         } else if (empId === undefined) {
-          const opts = [{ label: "🏆 סיכום כללי — היכל התהילה", value: "__all__" }].concat(
+          const opts = [
+            { label: "🏆 סיכום כללי — היכל התהילה", value: "__all__" },
+            { label: "🔎 אימות נתונים — מה בדיוק נספר", value: "__audit__" },
+          ].concat(
             (window.globalStaff || [])
               .filter((e) => window.WRAPPED_TYPES.includes(e.type) && e.archived !== true)
               .sort((a, b) => a.name.localeCompare(b.name, "he"))
@@ -4434,6 +4578,7 @@ ${assigned.join("\n")}
           );
           const ch = await window.choiceDialog({ title: `🎁 סיכום ${window.WRAPPED_YEAR}`, message: "איזה סיכום להציג?", options: opts });
           if (!ch) return;
+          if (ch === "__audit__") return window.openWrappedAudit();
           empId = ch === "__all__" ? null : ch;
         }
         window.toast("🎁 מכין את סיכום השנה...");
