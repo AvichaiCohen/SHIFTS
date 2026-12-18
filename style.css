@@ -2128,4 +2128,23 @@
         margin-top: 10px; font-size: 0.8rem;
       }
       #wrappedOverlay .wr-all span { width: 100%; opacity: 0.85; font-weight: 700; }
+
+      /* היכל התהילה — קומפקטי כדי שהפודיום + 2 מיקומים + 3 מחזורים ייכנסו במסך טלפון */
+      #wrappedOverlay .wr-hof .wr-kicker { margin-bottom: 4px; font-size: 0.85rem; }
+      #wrappedOverlay .wr-hof .wr-title { font-size: 1.7rem; margin-bottom: 8px; }
+      #wrappedOverlay .wr-hof .wr-podium { margin: 10px 0 8px; }
+      #wrappedOverlay .wr-hof .wr-p1 { min-height: 118px; }
+      #wrappedOverlay .wr-hof .wr-p2 { min-height: 98px; }
+      #wrappedOverlay .wr-hof .wr-p3 { min-height: 86px; }
+      #wrappedOverlay .wr-hof .wr-medal { font-size: 1.5rem; }
+      #wrappedOverlay .wr-hof .wr-pval { font-size: 1.3rem; }
+      #wrappedOverlay .wr-hof .wr-p1 .wr-pval { font-size: 1.7rem; }
+      #wrappedOverlay .wr-cycs { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+      #wrappedOverlay .wr-cyc-h { font-size: 0.75rem; font-weight: 700; opacity: 0.8; }
+      #wrappedOverlay .wr-cyc {
+        display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: center;
+        background: rgba(0, 0, 0, 0.18); border-radius: 12px; padding: 5px 8px; font-size: 0.76rem;
+      }
+      #wrappedOverlay .wr-cyc span { font-weight: 800; margin-left: 4px; }
+      #wrappedOverlay .wr-cyc b { background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 2px 8px; font-weight: 700; }
       #wrappedOverlay .wr-all b { background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 3px 10px; font-weight: 700; }

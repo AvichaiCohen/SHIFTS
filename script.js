@@ -4130,7 +4130,19 @@ ${assigned.join("\n")}
       // תחילת השימוש במערכת — הסיכום הוא מ-1.6 (חצי שנה), לא מ-1.1
       window.WRAPPED_START = "2026-06-01";
       window.WRAPPED_TYPES = ["טכנאי", "נחפף"];
-      window.wrappedForWorkers = window.wrappedForWorkers === true;
+      // טכנאי ג' (הרביעייה) הוסמכו בערך ביולי — כל משמרת שלהם לפני כן נספרת כנחפף
+      window.WRAPPED_G_CERT = "2026-07-01";
+      // המחזורים — זה השם שמוצג (רמת הטכנאי עצמה לא מוצגת לעובדים)
+      window.WRAP_CYCLES = [
+        { lvl: "א", name: "השלישייה", icon: "3️⃣" },
+        { lvl: "ב", name: "החמישייה", icon: "5️⃣" },
+        { lvl: "ג", name: "הרביעייה", icon: "4️⃣" },
+      ];
+      window._wrapCycle = function (s) {
+        return (s && s.type === "טכנאי" && window.WRAP_CYCLES.find((c) => c.lvl === s.lvl)) || null;
+      };
+      // ברירת מחדל: גלוי לעובדים (אלא אם המנהל כיבה בהגדרות)
+      window.wrappedForWorkers = window.wrappedForWorkers !== false;
       window._wrappedCache = {};
 
       window._wrappedCanSee = function () {
@@ -4185,7 +4197,9 @@ ${assigned.join("\n")}
         });
         const stats = {};
         const blank = (e) => ({
-          id: String(e.id), name: e.name, type: e.type,
+          id: String(e.id), name: e.name, type: e.type, lvl: e.techLevel || "",
+          // אותם מדדים — רק משמרות/משימות שנעשו כטכנאי (לפודיום המחזורים)
+          tech: { total: 0, nights: 0, days: 0, sats: 0, hols: 0, tasks: 0, _satDates: new Set(), _holDates: new Set() },
           total: 0, nights: 0, days: 0, sats: 0, hols: 0, tasks: 0, taskCats: {},
           loc: { [LOC_ZIRA]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 }, [LOC_MATAL]: { total: 0, nights: 0, days: 0, sats: 0, hols: 0 } },
           _satDates: new Set(), _holDates: new Set(), _satLoc: {}, _holLoc: {},
@@ -4230,9 +4244,17 @@ ${assigned.join("\n")}
                   if (!s || seen.has(s.id)) return; // אותו עובד פעמיים באותה משבצת — נספר פעם אחת
                   seen.add(s.id);
                   inSlot.push(s);
-                  const tAt = x.type || wkType[s.id] || s.type;
-                  if (tAt === "טכנאי") s.asTech++;
-                  else if (tAt === "נחפף") s.asNach++;
+                  let tAt = x.type || wkType[s.id] || s.type;
+                  // הרביעייה (טכנאי ג') — לפני ההסמכה היו נחפפים
+                  if (s.type === "טכנאי" && s.lvl === "ג" && k < window.WRAPPED_G_CERT) tAt = "נחפף";
+                  if (tAt === "טכנאי") {
+                    s.asTech++;
+                    const T = s.tech;
+                    T.total++;
+                    if (isNightSh) T.nights++; else T.days++;
+                    if (dayName === "שבת") T._satDates.add(k);
+                    if (hol) T._holDates.add(k);
+                  } else if (tAt === "נחפף") s.asNach++;
                   else s.asOther++;
                   s.log.push({ k, day: dayName, sh, loc, t: tAt });
                   const L = s.loc[loc];
@@ -4281,6 +4303,7 @@ ${assigned.join("\n")}
           emps.forEach((e) => {
             const s = S(e.id);
             s.tasks++;
+            if (s.type === "טכנאי" && !(s.lvl === "ג" && t.date < window.WRAPPED_G_CERT)) s.tech.tasks++;
             s.taskLog.push({ k: t.date, cat: t.category || "משימה", done: !!t.completed });
             const c = t.category || "משימה";
             s.taskCats[c] = (s.taskCats[c] || 0) + 1;
@@ -4291,6 +4314,8 @@ ${assigned.join("\n")}
         Object.values(stats).forEach((s) => {
           s.sats = s._satDates.size;
           s.hols = s._holDates.size;
+          s.tech.sats = s.tech._satDates.size;
+          s.tech.hols = s.tech._holDates.size;
           [LOC_ZIRA, LOC_MATAL].forEach((l) => {
             s.loc[l].sats = s._satLoc[l] ? s._satLoc[l].size : 0;
             s.loc[l].hols = s._holLoc[l] ? s._holLoc[l].size : 0;
@@ -4309,20 +4334,27 @@ ${assigned.join("\n")}
       };
 
       // דירוג לפי מדד (overall או במיקום)
-      window._wrapTop = function (list, metric, loc, n, type) {
-        const val = (s) => (loc ? s.loc[loc][metric] : s[metric]) || 0;
+      window._wrapTopBy = function (list, val, filter, n) {
         return list
-          .filter((s) => val(s) > 0 && (!type || s.type === type))
+          .filter((s) => val(s) > 0 && (!filter || filter(s)))
           .sort((a, b) => val(b) - val(a) || a.name.localeCompare(b.name, "he"))
           .slice(0, n || 3)
           .map((s) => ({ name: s.name, v: val(s), id: s.id }));
       };
-      window._wrapRank = function (list, metric, id, type) {
-        const sorted = list.filter((s) => !type || s.type === type).sort((a, b) => (b[metric] || 0) - (a[metric] || 0));
-        const me = sorted.find((s) => s.id === String(id));
-        if (!me || !me[metric]) return null;
-        return 1 + sorted.filter((s) => (s[metric] || 0) > me[metric]).length;
+      window._wrapTop = function (list, metric, loc, n, type) {
+        return window._wrapTopBy(list, (s) => (loc ? s.loc[loc][metric] : s[metric]) || 0, type ? (s) => s.type === type : null, n);
       };
+      window._wrapRankBy = function (list, val, id, filter) {
+        const pool = list.filter((s) => !filter || filter(s));
+        const me = pool.find((s) => s.id === String(id));
+        if (!me || !val(me)) return null;
+        return 1 + pool.filter((s) => val(s) > val(me)).length;
+      };
+      window._wrapRank = function (list, metric, id, type) {
+        return window._wrapRankBy(list, (s) => s[metric] || 0, id, type ? (s) => s.type === type : null);
+      };
+      // פודיום מחזור (השלישייה/החמישייה/הרביעייה) — רק משמרות כטכנאי
+      window._wrapInCycle = (cy) => (s) => s.type === "טכנאי" && s.lvl === cy.lvl;
 
       // הפרטנר הכי תדיר / הכי פחות תדיר (מבין מי שעבד איתו לפחות פעם אחת)
       window._wrapPartners = function (data, me) {
@@ -4357,7 +4389,7 @@ ${assigned.join("\n")}
         if (me) {
           const first = esc(me.name.split(" ")[0]);
           slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
-            `<div class="wr-kicker">חצי השנה שלך · ${since}–${through}</div><div class="wr-title">היי ${first} 👋</div><div class="wr-sub">חצי שנה ראשונה במערכת המשמרות (מאז ${since}) —<br>משמרות, לילות, שבתות ומשימות.<br>בוא נראה מה עשית.</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+            `<div class="wr-kicker">חצי השנה שלך · ${since}–${through}</div><div class="wr-title">היי ${first} 👋</div>${window._wrapCycle(me) ? `<div class="wr-pair" style="display:inline-flex; font-size:1rem; padding:6px 14px; margin:0;">${window._wrapCycle(me).icon} ${window._wrapCycle(me).name}</div>` : ""}<div class="wr-sub">חצי שנה ראשונה במערכת המשמרות (מאז ${since}) —<br>משמרות, לילות, שבתות ומשימות.<br>בוא נראה מה עשית.</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
           const z = me.loc[LOC_ZIRA].total, mt = me.loc[LOC_MATAL].total;
           slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
             `<div class="wr-kicker">מאז ${since} עשית</div>${num(me.total)}<div class="wr-unit">משמרות</div>
@@ -4388,26 +4420,33 @@ ${assigned.join("\n")}
               `<div class="wr-kicker">התקדמת 🎓</div><div class="wr-title">מנחפף לטכנאי</div>
                <div class="wr-duo"><div><div class="wr-emoji">🔰</div>${num(me.asNach, "wr-mid")}<span>כנחפף</span></div><div><div class="wr-emoji">🛠️</div>${num(me.asTech, "wr-mid")}<span>כטכנאי</span></div></div>
                <div class="wr-sub">${me.asTech > me.asNach ? "כבר רוב המשמרות שלך הן כטכנאי 💪" : "והדרך כטכנאי רק מתחילה 🚀"}</div>` });
-          // דירוג: טכנאי מול טכנאים, נחפף מול כולם
-          const _rType = me.type === "טכנאי" ? "טכנאי" : null;
-          const _rN = data.list.filter((x) => !_rType || x.type === _rType).length;
-          const ranks = window.WRAP_CATS.map((c) => ({ c, r: window._wrapRank(data.list, c.m, me.id, _rType) })).filter((x) => x.r);
+          // דירוג: מול כל המדור, ולטכנאי — גם בתוך המחזור שלו (לפי משמרות כטכנאי)
+          const cy = window._wrapCycle(me);
+          const _inCy = cy ? window._wrapInCycle(cy) : null;
+          const _cyN = cy ? data.list.filter(_inCy).length : 0;
+          const ranks = window.WRAP_CATS.map((c) => ({
+            c,
+            r: window._wrapRank(data.list, c.m, me.id),
+            rc: cy ? window._wrapRankBy(data.list, (s) => s.tech[c.m] || 0, me.id, _inCy) : null,
+          })).filter((x) => x.r || x.rc);
           slides.push({ bg: "linear-gradient(160deg,#1db954,#065f46)", html:
-            `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${_rN} ${_rType ? "טכנאים" : ""}</div>
-             <div class="wr-ranks">${ranks.length ? ranks.map((x) => `<div class="wr-rank"><span>${x.c.icon} ${x.c.unit}</span><b>#${x.r}</b></div>`).join("") : `<div class="wr-sub">עוד אין מספיק נתונים</div>`}</div>` });
+            `<div class="wr-kicker">איפה אתה בטבלה</div><div class="wr-title" style="font-size:1.6rem;">המקומות שלך מתוך ${data.list.length} במדור</div>
+             ${cy ? `<div class="wr-sub" style="margin-top:-6px;">ובתוך ${cy.icon} ${cy.name} (${_cyN}) — לפי משמרות כטכנאי</div>` : ""}
+             <div class="wr-ranks">${ranks.length ? ranks.map((x) => `<div class="wr-rank"><span>${x.c.icon} ${x.c.unit}</span><span>${x.r ? `<b>#${x.r}</b>` : "—"}${cy ? ` <small style="opacity:0.85;">· ${x.rc ? "#" + x.rc : "—"} ב${cy.name.replace(/^ה/, "")}</small>` : ""}</span></div>`).join("") : `<div class="wr-sub">עוד אין מספיק נתונים</div>`}</div>` });
         } else {
           slides.push({ bg: "linear-gradient(160deg,#1db954,#121212 75%)", html:
-            `<div class="wr-kicker">סיכום חצי שנה · ${since}–${through}</div><div class="wr-title">חצי שנה במשמרות 🎉</div><div class="wr-sub">מאז שהתחלנו לעבוד עם מערכת המשמרות (${since})<br>טכנאים ונחפפים</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
+            `<div class="wr-kicker">סיכום חצי שנה · ${since}–${through}</div><div class="wr-title">חצי שנה במשמרות 🎉</div><div class="wr-sub">מאז שהתחלנו לעבוד עם מערכת המשמרות (${since})<br>כל המדור — טכנאים ונחפפים</div><div class="wr-hint">הקש בצד שמאל להמשך ←</div>` });
           const tot = data.list.reduce((a, s) => a + s.total, 0);
           const nts = data.list.reduce((a, s) => a + s.nights, 0);
           slides.push({ bg: "linear-gradient(160deg,#ff6b35,#b5179e)", html:
             `<div class="wr-kicker">ביחד עשינו</div>${num(tot)}<div class="wr-unit">משמרות</div><div class="wr-sub">מתוכן <b>${nts}</b> לילות 🌙</div>` });
         }
 
-        // היכל התהילה — קודם בין הטכנאים (פודיום + מקום ראשון בכל מיקום),
-        // ואז שורה "כולל נחפפים" — טופ 3 מכל הצוות.
+        // היכל התהילה — פודיום של כל המדור (טכנאים + נחפפים) + מקום ראשון בכל
+        // מיקום, ואז טופ 3 בכל מחזור (השלישייה/החמישייה/הרביעייה) לפי משמרות כטכנאי.
+        const medal = ["🥇", "🥈", "🥉"];
         window.WRAP_CATS.forEach((c) => {
-          const top = window._wrapTop(data.list, c.m, null, 3, "טכנאי");
+          const top = window._wrapTop(data.list, c.m, null, 3);
           const pod = top.length
             ? `<div class="wr-podium">${top
                 .map((t, i) => `<div class="wr-p wr-p${i + 1}${me && t.id === me.id ? " wr-me" : ""}"><div class="wr-medal">${["🥇", "🥈", "🥉"][i]}</div><div class="wr-pname">${esc(t.name)}</div><div class="wr-pval">${t.v}</div></div>`)
@@ -4417,16 +4456,19 @@ ${assigned.join("\n")}
           if (c.perLoc) {
             locs = `<div class="wr-locs">${[LOC_ZIRA, LOC_MATAL]
               .map((l) => {
-                const w = window._wrapTop(data.list, c.m, l, 1, "טכנאי")[0];
+                const w = window._wrapTop(data.list, c.m, l, 1)[0];
                 return `<div class="wr-loc${me && w && w.id === me.id ? " wr-me" : ""}"><span>👑 ${l === LOC_ZIRA ? "זירה" : 'מת"ל'}</span><b>${w ? esc(w.name) : "—"}</b><small>${w ? w.v + " " + c.unit : ""}</small></div>`;
               })
               .join("")}</div>`;
           }
-          const all = window._wrapTop(data.list, c.m, null, 3);
-          const allRow = all.length
-            ? `<div class="wr-all"><span>👥 כולל נחפפים</span>${all.map((t, i) => `<b class="${me && t.id === me.id ? "wr-me" : ""}">${["🥇", "🥈", "🥉"][i]} ${esc(t.name)} · ${t.v}</b>`).join("")}</div>`
-            : "";
-          slides.push({ bg: c.bg, html: `<div class="wr-kicker">היכל התהילה · ${since}–${through}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit} · 🛠️ טכנאים</div>${pod}${locs}${allRow}` });
+          const cyc = window.WRAP_CYCLES.map((cy) => {
+            const t = window._wrapTopBy(data.list, (s) => s.tech[c.m] || 0, window._wrapInCycle(cy), 3);
+            return t.length
+              ? `<div class="wr-cyc"><span>${cy.icon} ${cy.name}</span>${t.map((x, i) => `<b class="${me && x.id === me.id ? "wr-me" : ""}">${medal[i]} ${esc(x.name)} · ${x.v}</b>`).join("")}</div>`
+              : "";
+          }).join("");
+          const cycBox = cyc ? `<div class="wr-cycs"><div class="wr-cyc-h">🛠️ לפי מחזור — משמרות כטכנאי</div>${cyc}</div>` : "";
+          slides.push({ bg: c.bg, html: `<div class="wr-hof"><div class="wr-kicker">היכל התהילה · ${since}–${through}</div><div class="wr-title">${c.icon} ${c.title}</div><div class="wr-sub" style="margin-top:-6px;">הכי הרבה ${c.unit} · 👥 כל המדור</div>${pod}${locs}${cycBox}</div>` });
         });
 
         // טכנאי או נחפף — מי מהטכנאים עשה הכי הרבה משמרות כטכנאי, ולצידו כמה כנחפף
@@ -4438,7 +4480,7 @@ ${assigned.join("\n")}
              <div class="wr-sub" style="margin-top:-6px;">הכי הרבה משמרות כטכנאי — ומה היה לפני כנחפף</div>
              <div class="wr-ranks" style="margin-top:12px;">${techs.slice(0, 6).map((x, i) =>
                `<div class="wr-rank${me && x.id === me.id ? " wr-me" : ""}"><span>${i < 3 ? ["🥇", "🥈", "🥉"][i] : "▫️"} ${esc(x.name)}</span><span style="font-size:0.85rem;">🛠️ <b style="font-size:1.2rem;">${x.asTech}</b> · 🔰 ${x.asNach}</span></div>`).join("")}</div>
-             <div class="wr-foot" style="margin-top:10px;">🛠️ כטכנאי · 🔰 כנחפף — לפי הסוג שהיה רשום באותו שבוע</div>` });
+             <div class="wr-foot" style="margin-top:10px;">🛠️ כטכנאי · 🔰 כנחפף — לפי הסוג שהיה רשום באותו שבוע (הרביעייה: עד ההסמכה ביולי — כנחפפים)</div>` });
         }
 
         // הזוג של השנה — הכי הרבה משמרות ביחד, עם פילוח יום/לילה
@@ -4541,7 +4583,7 @@ ${assigned.join("\n")}
           .slice()
           .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "he"))
           .map((s) => `<tr style="cursor:pointer; border-bottom:1px solid var(--md-divider);" onclick="window._wrappedAuditEmp('${s.id}')">
-            <td style="padding:5px;"><b>${esc(s.name)}</b><br><small style="color:var(--md-text-secondary);">${esc(s.type)}</small></td>
+            <td style="padding:5px;"><b>${esc(s.name)}</b><br><small style="color:var(--md-text-secondary);">${esc(s.type)}${s.lvl && s.type === "טכנאי" ? ` ${esc(s.lvl)}'` : ""}${window._wrapCycle(s) ? ` · ${window._wrapCycle(s).name}` : ""}</small></td>
             <td style="text-align:center;">${s.total}</td><td style="text-align:center;">${s.loc[LOC_ZIRA].total}</td><td style="text-align:center;">${s.loc[LOC_MATAL].total}</td>
             <td style="text-align:center;">${s.nights}</td><td style="text-align:center;">${s.days}</td><td style="text-align:center;">${s.sats}</td>
             <td style="text-align:center;">${s.hols}</td><td style="text-align:center;">${s.tasks}</td>
@@ -4559,8 +4601,8 @@ ${assigned.join("\n")}
         ov.innerHTML = `<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:760px;">
           <h3>🔎 אימות נתוני סיכום ${data.year}</h3>
           <p class="app-dialog-msg" style="font-size:0.85rem;">
-            נספר: ${f(data.start || data.year + "-01-01")} – ${f(data.lastDay)} · טכנאים ונחפפים (לפי הסוג הנוכחי במאגר). היכל התהילה: קודם טכנאים, ואז "כולל נחפפים".<br>
-            "כטכנאי/כנחפף" = לפי הסוג שהיה רשום בלוח של אותו שבוע.<br>
+            נספר: ${f(data.start || data.year + "-01-01")} – ${f(data.lastDay)} · טכנאים ונחפפים (לפי הסוג הנוכחי במאגר). היכל התהילה: פודיום כל המדור, ואז טופ 3 בכל מחזור (א'=השלישייה, ב'=החמישייה, ג'=הרביעייה) לפי משמרות כטכנאי בלבד.<br>
+            "כטכנאי/כנחפף" = לפי הסוג שהיה רשום בלוח של אותו שבוע; טכנאי ג' — כל משמרת לפני ${f(window.WRAPPED_G_CERT)} נספרת כנחפף (הסמכה).<br>
             שבועות: <b style="color:#16a34a;">${ok} נטענו</b>${none.length ? ` · <b style="color:var(--md-warning);">${none.length} בלי לוח שמור</b> (${none.map((w) => esc(w.label)).join(", ")})` : ""}${err.length ? ` · <b style="color:var(--md-error);">${err.length} שגיאת טעינה</b> (${err.map((w) => esc(w.label)).join(", ")})` : ""}<br>
             לילה = לילה/24ש · יום = בוקר/ערב · שבתות/חגים = מספר ימים שונים (לא משמרות) · חג = "חג" מלוח החגים (לא יום ציון). לחץ על עובד לפירוט מלא.
           </p>

@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20261218c";
+        var BUILD = "20261218d";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -866,9 +866,9 @@
               window.renderSwapRequestsManager();
           });
 
-          // סיכום שנה — האם גלוי לעובדים (ברירת מחדל: לא)
+          // סיכום שנה — האם גלוי לעובדים (ברירת מחדל: כן, אלא אם המנהל כיבה)
           onValue(ref(db, "wrappedForWorkers"), (snapshot) => {
-            window.wrappedForWorkers = snapshot.exists() && snapshot.val() === true;
+            window.wrappedForWorkers = !(snapshot.exists() && snapshot.val() === false);
             if (typeof window._syncWrappedButtons === "function") window._syncWrappedButtons();
             if (typeof window.renderEmployeeSummary === "function") window.renderEmployeeSummary();
           });
@@ -933,7 +933,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20261218c" />
+    <link rel="stylesheet" href="style.css?v=20261218d" />
   </head>
   <body>
     <div
@@ -2876,7 +2876,7 @@
               <span>הצג את סיכום השנה לטכנאים ולנחפפים</span>
             </label>
             <p style="font-size: 0.82rem; color: var(--md-text-secondary); margin: 8px 0 0">
-              כבוי = רק אתה רואה (כפתור 🎁 בסרגל הלוח). כשתדליק — כל טכנאי/נחפף יקבל כפתור "🎁 ה-2026 שלי" בלוח ובסיכום העובד.
+              דולק (ברירת מחדל) — כל טכנאי/נחפף מקבל כפתור "🎁 ה-2026 שלי" בלוח ובסיכום העובד. כבוי = רק אתה רואה (כפתור 🎁 בסרגל הלוח).
             </p>
           </div>
 
@@ -5347,6 +5347,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20261218c"></script>
+    <script src="script.js?v=20261218d"></script>
   </body>
 </html>
