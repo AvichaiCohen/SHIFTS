@@ -5220,38 +5220,6 @@ ${assigned.join("\n")}
         }
       };
 
-      window.toggleMatalUnderstaff = async function () {
-        const current = window.currentSchedule.matalUnderstaff === true;
-        if (current) {
-          if (!(await window.confirmDialog({
-            title: "ביטול מצב חוסר כוח אדם",
-            message: 'מת"ל יחזור למשמרת בוקר+לילה. להמשיך?',
-            confirmText: "בטל מצב חוסר",
-            danger: true,
-          }))) return;
-          window.currentSchedule.matalUnderstaff = false;
-          window.updateMatalUnderstaffUI();
-          window.triggerUnsavedChanges();
-        } else {
-          window.openModeSettings('matal', true);
-        }
-      };
-
-      window.updateMatalUnderstaffUI = function () {
-        const btn = document.getElementById("matalUnderstaffBtn");
-        if (!btn) return;
-        const active = window.currentSchedule && window.currentSchedule.matalUnderstaff === true;
-        if (active) {
-          btn.style.background = "#b45309";
-          btn.style.color = "white";
-          btn.innerText = '⚠️ מת"ל 24ש: פעיל';
-        } else {
-          btn.style.background = "transparent";
-          btn.style.color = "#b45309";
-          btn.innerText = '⚠️ מת"ל 24ש (חוסר)';
-        }
-      };
-
       window._activateEmergency = function (startDate, endDate) {
         window.isEmergencyMode = true;
         window.currentShifts = emergencyShifts;
@@ -6744,20 +6712,18 @@ ${assigned.join("\n")}
         const sidebar = document.getElementById("staffSidebar");
         const btn = document.getElementById("editModeBtn");
         const toggleLbl = document.getElementById("autoFillToggleLbl");
+        // מתג המצב (ליד הכותרת) + body.editing-on → קבוצת "בנייה" בסרגל נפתחת
+        document.body.classList.toggle("editing-on", window.isEditMode);
+        if (btn) {
+          btn.classList.toggle("on", window.isEditMode);
+          btn.setAttribute("aria-pressed", window.isEditMode ? "true" : "false");
+          btn.title = window.isEditMode ? "סיים עריכה" : "היכנס למצב עריכה — גרירה, שיבוץ אוטומטי, סוגרי סופ\"ש, טיוטות";
+        }
         if (window.isEditMode) {
-          // אייקון אחיד — המצב מסומן בהדגשה (tb-on) ובטולטיפ, לא בטקסט
-          if (btn) {
-            btn.classList.add("tb-on");
-            btn.setAttribute("data-tip", "סיים עריכה ידנית");
-          }
           if (toggleLbl) toggleLbl.style.display = "inline-block";
           if (sidebar) sidebar.style.display = "block";
           window.renderStaffPool();
         } else {
-          if (btn) {
-            btn.classList.remove("tb-on");
-            btn.setAttribute("data-tip", "עריכה ידנית (כבוי)");
-          }
           if (toggleLbl) toggleLbl.style.display = "none";
           if (sidebar) sidebar.style.display = "none";
         }
@@ -9039,62 +9005,6 @@ ${assigned.join("\n")}
           html += `<details style="margin-top:10px;"><summary style="cursor:pointer; color:var(--md-text-secondary); font-size:0.85rem;">דרישות שחלפו (${past.length})</summary><div style="opacity:0.6; margin-top:8px;">${past.map(card).join("")}</div></details>`;
         }
         cont.innerHTML = html;
-      };
-
-      // הצעת סוגרי סופ"ש — מדרג טכנאים/נחפפים לפי מי שסגר הכי מעט, ומציע לסמן
-      window.suggestWeekendClosers = async function () {
-        if (typeof window.rebuildWeekendHistory === "function")
-          await window.rebuildWeekendHistory(); // רענון מהענן לדיוק
-        const wh = window.weekendHistory || {};
-        // נחפפים אינם הצעה לגיטימית כאן — הם משובצים לסופ"ש רק במפורש (isNextWeekend/העדפה), לא כחלק ממאגר ההוגנות
-        const techs = (window.staff || []).filter(
-          (e) =>
-            window._isSchedulable(e) &&
-            e.type === "טכנאי" &&
-            !e.workedLastWeekend,
-        );
-        if (techs.length === 0) {
-          window.toast('אין טכנאים זמינים לסופ"ש (כולם עבדו שבת שעברה?).');
-          return;
-        }
-        const ranked = techs
-          .map((e) => {
-            const info = window._lastWeekendInfo(e.name);
-            return { emp: e, count: info.count, last: info.label, lastTime: info.time };
-          })
-          // לפי הסופ"ש האחרון — מי שסגר הכי מזמן (או מעולם לא) קודם
-          .sort(
-            (a, b) =>
-              a.lastTime - b.lastTime || a.emp.name.localeCompare(b.emp.name),
-          );
-        const topN = 2; // לרוב סוגרים 2; אפשר לסמן עוד ידנית בכרטיס העובד
-        let msg = 'מועמדים לסגירת הסופ"ש הקרוב (לפי מי שסגר הכי מזמן):\n\n';
-        ranked.slice(0, 6).forEach((r, i) => {
-          msg += `${i + 1}. ${r.emp.name} — אחרון: ${r.last} (סה"כ ${r.count})\n`;
-        });
-        msg += `\nלסמן את ${topN} הראשונים (${ranked
-          .slice(0, topN)
-          .map((r) => r.emp.name)
-          .join(", ")}) כסוגרי הסופ"ש הקרוב?`;
-        if (!(await window.confirmDialog({
-          title: "אישור פעולה",
-          message: msg,
-          confirmText: "אשר",
-        }))) return;
-        ranked.slice(0, topN).forEach((r) => {
-          r.emp.isNextWeekend = true;
-          r.emp.workedLastWeekend = false;
-        });
-        if (typeof window.renderStaff === "function") window.renderStaff();
-        if (typeof window.renderWeekendJusticeTable === "function")
-          window.renderWeekendJusticeTable();
-        if (typeof window.renderTable === "function")
-          window.renderTable(window.currentSchedule, window.currentNotesLog);
-        if (typeof window.triggerUnsavedChanges === "function")
-          window.triggerUnsavedChanges();
-        window.toast(
-          "✅ סומנו כסוגרי הסופ\"ש הקרוב.\nכעת לחץ 'צור מחדש' כדי לשבץ אותם, ואל תשכח לשמור.",
-        );
       };
 
       // ===== הכנת סוגרי סופ"ש/חג מראש — רק סוגרי הסופ"ש, לא שאר השבוע =====
@@ -14980,327 +14890,6 @@ ${assigned.join("\n")}
         container.innerHTML = html;
       };
 
-      // ─── AI Schedule Generator ─────────────────────────────────────────────
-
-      window.openAIScheduler = function () {
-        const modal = document.getElementById("aiScheduleModal");
-        modal.style.display = "flex";
-        const hasKey = !!localStorage.getItem("shift_anthropic_key_v1");
-        document.getElementById("aiKeySection").style.display = hasKey ? "none" : "block";
-        document.getElementById("aiRunSection").style.display = hasKey ? "block" : "none";
-        document.getElementById("aiStatus").textContent = "";
-        document.getElementById("aiResult").style.display = "none";
-        document.getElementById("aiApplyBar").style.display = "none";
-      };
-
-      window.saveAIKey = function () {
-        const key = document.getElementById("aiKeyInput").value.trim();
-        if (!key.startsWith("sk-ant")) { window.toast("מפתח לא תקין — חייב להתחיל ב-sk-ant"); return; }
-        localStorage.setItem("shift_anthropic_key_v1", key);
-        document.getElementById("aiKeySection").style.display = "none";
-        document.getElementById("aiRunSection").style.display = "block";
-      };
-
-      window.resetAIKey = function () {
-        localStorage.removeItem("shift_anthropic_key_v1");
-        document.getElementById("aiKeyInput").value = "";
-        document.getElementById("aiKeySection").style.display = "block";
-        document.getElementById("aiRunSection").style.display = "none";
-      };
-
-      window.buildAIPrompt = async function () {
-        const LOC_ZIRA = "זירה";
-        const LOC_MATAL = 'מת"ל';
-        const allDays = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
-        const shifts = window.isEmergencyMode ? ["24 שעות"] : ["בוקר", "ערב", "לילה"];
-
-        // עובדים — הגדרות מלאות (זמינות משמרות, מיקום, אילוצים, בקשות)
-        const staffLines = (window.staff || [])
-          .filter((e) => e.isActive !== false)
-          .map((e) => {
-            let parts = ["סוג: " + e.type];
-            if (e.fixedLoc) parts.push("מיקום קבוע: " + e.fixedLoc);
-            const avail = [];
-            if (e.canMorning !== false) avail.push("בוקר");
-            if (e.canEvening !== false) avail.push("ערב");
-            if (e.canNight !== false && !e.noNights) avail.push("לילה");
-            parts.push("זמין ל: " + (avail.length ? avail.join("/") : "—"));
-            if (e.type === "טכנאי")
-              parts.push(e.canZiraEvening ? "מותר ערב זירה" : "ללא ערב זירה");
-            if (e.type === "נחפף")
-              parts.push(e.ziraWeekendAllowed ? "מותר שבת זירה" : 'מת"ל בלבד');
-            if (e.constraints && e.constraints.length)
-              parts.push("אסור: " + e.constraints.join(", "));
-            if (e.prefs && e.prefs.length)
-              parts.push(
-                "ביקש: " +
-                  e.prefs
-                    .map((p) => `${p.day}-${p.shift}-${p.loc}`)
-                    .join(", "),
-              );
-            return "- " + e.name + " | " + parts.join(" | ");
-          })
-          .join("\n");
-
-        // חוקי כמויות מדויקים מתוך ההגדרות
-        const ruleStr = (loc, key) => {
-          const r = window.rules && window.rules[loc] && window.rules[loc][key];
-          if (!r || !r.count) return null;
-          let s = `בדיוק ${r.count} אנשים`;
-          if (r.roles && r.roles.length) s += ` (תפקידים: ${r.roles.join("/")})`;
-          return s;
-        };
-        const ruleLines = [];
-        [LOC_ZIRA, LOC_MATAL].forEach((loc) => {
-          [
-            ["weekday_בוקר", "בוקר"],
-            ["weekday_ערב", "ערב"],
-            ["weekday_לילה", "לילה"],
-            ["weekend", 'סופ"ש 24ש'],
-          ].forEach(([k, label]) => {
-            const s = ruleStr(loc, k);
-            if (s) ruleLines.push(`- ${loc} / ${label}: ${s}`);
-          });
-        });
-
-        // דפוסי עבר — 6 שבועות אחרונים (כדי לשבץ לפי נטיות והרגלים)
-        const pastDist = {};
-        if (window._fbImports && window._firebaseDb) {
-          const { ref, get } = window._fbImports;
-          for (let off = -6; off <= -1; off++) {
-            try {
-              const sun = window.getSunday(
-                (window.currentWeekOffset || 0) + off,
-              );
-              const wk = window.getWeekDbKey(sun);
-              const snap = await get(ref(window._firebaseDb, "schedules/" + wk));
-              if (!snap.exists()) continue;
-              const sched = snap.val();
-              allDays.forEach((d) => {
-                ["בוקר", "ערב", "לילה", "24 שעות"].forEach((s) => {
-                  [LOC_ZIRA, LOC_MATAL].forEach((loc) => {
-                    const arr = sched[`${d}-${s}`] && sched[`${d}-${s}`][loc];
-                    if (!Array.isArray(arr)) return;
-                    arr.forEach((e) => {
-                      if (!e || !e.name) return;
-                      const dd = (pastDist[e.name] = pastDist[e.name] || {
-                        בוקר: 0,
-                        ערב: 0,
-                        לילה: 0,
-                        זירה: 0,
-                        'מת"ל': 0,
-                      });
-                      if (s !== "24 שעות") dd[s] = (dd[s] || 0) + 1;
-                      dd[loc] = (dd[loc] || 0) + 1;
-                    });
-                  });
-                });
-              });
-            } catch (e) {}
-          }
-        }
-        const pastLines = Object.keys(pastDist).map((name) => {
-          const d = pastDist[name];
-          return `- ${name}: בוקר×${d.בוקר || 0} ערב×${d.ערב || 0} לילה×${d.לילה || 0} | זירה×${d.זירה || 0} מת"ל×${d['מת"ל'] || 0}`;
-        });
-
-        // הוגנות סופ"ש — מי סגר הכי מעט (להעדיף לסופ"ש הקרוב)
-        const wh = window.weekendHistory || {};
-        const fairness = (window.staff || [])
-          .filter(
-            (e) => e.isActive !== false && (e.type === "טכנאי" || e.type === "נחפף"),
-          )
-          .map((e) => ({ name: e.name, count: (wh[e.name] || []).length }))
-          .sort((a, b) => a.count - b.count);
-        const fairnessLines = fairness.map(
-          (f) => `- ${f.name}: ${f.count} סופ"שים בהיסטוריה`,
-        );
-
-        // לוח נוכחי + סטטוסים מיוחדים
-        const currentLines = [];
-        allDays.forEach((d) => {
-          ["בוקר", "ערב", "לילה", "24 שעות"].forEach((s) => {
-            [LOC_ZIRA, LOC_MATAL].forEach((loc) => {
-              const slot = window.currentSchedule[d + "-" + s];
-              const people =
-                slot && slot[loc]
-                  ? slot[loc].filter((e) => e.name).map((e) => e.name)
-                  : [];
-              if (people.length)
-                currentLines.push(
-                  "  " + d + " / " + s + " / " + loc + ": " + people.join(", "),
-                );
-            });
-          });
-        });
-
-        const specLines = [];
-        allDays.forEach((d) => {
-          const specs = window.getSpecialsForDay
-            ? window.getSpecialsForDay(d, window.currentSchedule)
-            : [];
-          specs.forEach((sp) =>
-            specLines.push(
-              "  " + d + ": " + sp.name + " — " + window.specStatusLabel(sp),
-            ),
-          );
-        });
-
-        const mode = window.isEmergencyMode
-          ? "חירום (24 שעות בשתי המיקומות)"
-          : window.currentSchedule.matalUnderstaff
-            ? 'חוסר מת"ל (מת"ל ב-24ש, זירה רגיל)'
-            : "רגיל";
-
-        const exampleJson =
-          "{\n" +
-          '  "ראשון-בוקר": { "זירה": ["שם1","שם2"], "מת\\"ל": ["שם3"] },\n' +
-          '  "ראשון-ערב":  { "זירה": ["שם4"], "מת\\"ל": ["שם5"] },\n' +
-          '  "ראשון-לילה": { "זירה": ["שם6"], "מת\\"ל": ["שם7"] },\n' +
-          '  "שישי-24 שעות": { "זירה": ["..."], "מת\\"ל": ["..."] },\n' +
-          '  "שבת-24 שעות":  { "זירה": ["..."], "מת\\"ל": ["..."] }\n' +
-          "}";
-
-        return (
-          "אתה מתזמן משמרות מקצועי ביחידה צבאית. בנה לוח שבועי **מלא** ומאוזן.\n\n" +
-          "## מצב שבוע: " +
-          mode +
-          "\n\n" +
-          "## עובדים פעילים והגדרותיהם:\n" +
-          staffLines +
-          "\n\n" +
-          "## כמות נדרשת בכל משמרת (חובה למלא בדיוק):\n" +
-          (ruleLines.length
-            ? ruleLines.join("\n")
-            : "  (לא הוגדרו חוקים — השתמש ב-2-3 אנשים למשמרת)") +
-          "\n- משמרות לילה ו-24ש לא קיימות בשישי/שבת בזירה.\n\n" +
-          "## דפוסי עבר (6 שבועות אחרונים) — שבץ לפי הנטיות האלה:\n" +
-          (pastLines.length ? pastLines.join("\n") : "  (אין נתוני עבר)") +
-          "\nמי שהיה הרבה בערב — נוח לו בערב; מי שהיה הרבה במיקום מסוים — השאר אותו שם.\n\n" +
-          '## הוגנות סופ"ש (העדף את מי שסגר הכי מעט לסופ"ש הקרוב):\n' +
-          (fairnessLines.length ? fairnessLines.join("\n") : "  (אין נתונים)") +
-          "\n\n" +
-          "## לוח נוכחי (שיבוצים נעולים — אל תשנה אותם):\n" +
-          (currentLines.length ? currentLines.join("\n") : "  (ריק)") +
-          "\n\n" +
-          "## סטטוסים מיוחדים השבוע (אל תשבץ אותם):\n" +
-          (specLines.length ? specLines.join("\n") : "  אין") +
-          "\n\n" +
-          "## חוקים מחייבים:\n" +
-          "1. **מלא כל משמרת בדיוק לכמות הנדרשת** — אל תשאיר משמרת חסרה או חלקית.\n" +
-          "2. שבץ אדם רק למשמרת שהוא **זמין** לה (לפי 'זמין ל:') ולפי האילוצים שלו.\n" +
-          "3. אחרי לילה / אחרי 24ש — מנוחה למחרת (אל תשבץ).\n" +
-          "4. אל תשים אדם בשתי משמרות באותו יום.\n" +
-          '5. נחפף עם מיקום קבוע — לשם. טכנאי בלי "מותר ערב זירה" — לא לערב זירה.\n' +
-          "6. אזן עומסים בין כל העובדים — לא אותם אנשים בכל המשמרות.\n\n" +
-          "## פורמט תשובה — JSON בלבד בתוך code block:\n" +
-          "```json\n" +
-          exampleJson +
-          "\n```\n" +
-          "השתמש בדיוק בשמות מהרשימה. כלול את כל המשמרות הנדרשות, גם אם חלקן זהות."
-        );
-      };
-
-      window.generateAI = async function () {
-        const key = localStorage.getItem("shift_anthropic_key_v1");
-        if (!key) { window.toast("יש להזין API key תחילה"); return; }
-
-        const statusEl = document.getElementById("aiStatus");
-        const resultEl = document.getElementById("aiResult");
-        const applyBar = document.getElementById("aiApplyBar");
-        statusEl.textContent = "⏳ שולח בקשה ל-Claude...";
-        statusEl.style.color = "var(--md-text-secondary)";
-        resultEl.style.display = "none";
-        applyBar.style.display = "none";
-        window._aiSuggestedSchedule = null;
-
-        statusEl.textContent = "⏳ אוסף נתוני עבר ובונה בקשה...";
-        const prompt = await window.buildAIPrompt();
-        statusEl.textContent = "⏳ שולח בקשה ל-Claude...";
-
-        try {
-          const response = await fetch("https://api.anthropic.com/v1/messages", {
-            method: "POST",
-            headers: {
-              "x-api-key": key,
-              "anthropic-version": "2023-06-01",
-              "content-type": "application/json",
-              "anthropic-dangerous-direct-browser-access": "true",
-            },
-            body: JSON.stringify({
-              model: "claude-opus-4-8",
-              max_tokens: 8192,
-              messages: [{ role: "user", content: prompt }],
-            }),
-          });
-
-          if (!response.ok) {
-            const errData = await response.json().catch(function(){ return {}; });
-            throw new Error(errData.error && errData.error.message ? errData.error.message : "HTTP " + response.status);
-          }
-
-          const data = await response.json();
-          const text = data.content[0].text;
-
-          const codeMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-          const rawMatch = text.match(/\{[\s\S]*\}/);
-          const jsonStr = codeMatch ? codeMatch[1].trim() : (rawMatch ? rawMatch[0] : null);
-          if (!jsonStr) throw new Error("לא נמצא JSON בתשובה");
-
-          const suggested = JSON.parse(jsonStr);
-          window._aiSuggestedSchedule = suggested;
-
-          const slotCount = Object.keys(suggested).length;
-          const empCount = Object.values(suggested).reduce(function(acc, locs) {
-            return acc + Object.values(locs).reduce(function(a, arr) { return a + (Array.isArray(arr) ? arr.length : 0); }, 0);
-          }, 0);
-
-          statusEl.textContent = "✅ קיבלנו הצעה: " + slotCount + " משמרות, " + empCount + " שיבוצים";
-          statusEl.style.color = "#16a34a";
-          resultEl.textContent = JSON.stringify(suggested, null, 2);
-          resultEl.style.display = "block";
-          applyBar.style.display = "block";
-
-        } catch (e) {
-          statusEl.textContent = "❌ שגיאה: " + e.message;
-          statusEl.style.color = "#dc2626";
-        }
-      };
-
-      window.applyAISchedule = function (overwrite) {
-        const suggested = window._aiSuggestedSchedule;
-        if (!suggested) return;
-
-        const LOC_ZIRA = "זירה";
-        const LOC_MATAL = 'מת"ל';
-
-        Object.entries(suggested).forEach(function([slotKey, locs]) {
-          if (!window.currentSchedule[slotKey]) {
-            window.currentSchedule[slotKey] = {};
-            window.currentSchedule[slotKey][LOC_ZIRA] = [];
-            window.currentSchedule[slotKey][LOC_MATAL] = [];
-          }
-          Object.entries(locs).forEach(function([loc, names]) {
-            if (!Array.isArray(names)) return;
-            if (!window.currentSchedule[slotKey][loc]) window.currentSchedule[slotKey][loc] = [];
-            if (overwrite) window.currentSchedule[slotKey][loc] = [];
-            names.forEach(function(name) {
-              const emp = (window.staff || []).find(function(e) { return e.name === name && e.isActive !== false; });
-              if (!emp) return;
-              if (!window.currentSchedule[slotKey][loc].find(function(e) { return e.id === emp.id; })) {
-                window.currentSchedule[slotKey][loc].push(Object.assign({}, emp, { auto: true }));
-              }
-            });
-          });
-        });
-
-        window.recomputeNotesFromSchedule();
-        window.triggerUnsavedChanges();
-        window.renderTable(window.currentSchedule, window.currentNotesLog);
-        document.getElementById("aiScheduleModal").style.display = "none";
-        window._aiSuggestedSchedule = null;
-      };
-
       // ─── CSV Import ────────────────────────────────────────────────────────
 
       window._parsedCSVData = null;
@@ -15329,7 +14918,7 @@ ${assigned.join("\n")}
         reader.readAsText(file, "UTF-8");
       };
 
-      // ─── Mode Settings (Emergency / Matal start+end dates) ─────────────────
+      // ─── Mode Settings (Emergency start+end dates) ─────────────────────────
 
       window._modeSettingsType = null;
       window._modeSettingsPendingActivation = false;
@@ -15347,20 +14936,12 @@ ${assigned.join("\n")}
         const hoursWrapper = document.getElementById("emergencyShiftHoursWrapper");
         const hoursInput = document.getElementById("emergencyShiftHoursInput");
 
-        if (type === "emergency") {
-          title.textContent = pendingActivation ? "🚨 הפעלת מצב חירום" : "⚙️ הגדרות מצב חירום";
-          note.textContent = "תאריך ההתחלה קובע מאיזה יום מתחיל הסבב (A/B/C). אם לא הוגדר — הסבב מתחיל מיום ראשון של השבוע.";
-          startEl.value = window.currentSchedule.emergencyStartDate || "";
-          endEl.value = window.currentSchedule.emergencyEndDate || "";
-          if (hoursWrapper) hoursWrapper.style.display = "block";
-          if (hoursInput) hoursInput.value = window.currentSchedule.emergencyShiftHours || 24;
-        } else {
-          title.textContent = pendingActivation ? '⚠️ הפעלת מצב חוסר מת"ל' : '⚙️ הגדרות מצב חוסר מת"ל';
-          note.textContent = 'תאריך ההתחלה מציין מתי עבר מת"ל למשמרת 24 שעות. תאריך הסיום מציין מתי חוזר לרגיל.';
-          startEl.value = window.currentSchedule.matalUnderstaffStartDate || "";
-          endEl.value = window.currentSchedule.matalUnderstaffEndDate || "";
-          if (hoursWrapper) hoursWrapper.style.display = "none";
-        }
+        title.textContent = pendingActivation ? "🚨 הפעלת מצב חירום" : "⚙️ הגדרות מצב חירום";
+        note.textContent = "תאריך ההתחלה קובע מאיזה יום מתחיל הסבב (A/B/C). אם לא הוגדר — הסבב מתחיל מיום ראשון של השבוע.";
+        startEl.value = window.currentSchedule.emergencyStartDate || "";
+        endEl.value = window.currentSchedule.emergencyEndDate || "";
+        if (hoursWrapper) hoursWrapper.style.display = "block";
+        if (hoursInput) hoursInput.value = window.currentSchedule.emergencyShiftHours || 24;
 
         if (saveBtn) saveBtn.textContent = pendingActivation ? "הפעל" : "שמור";
         modal.style.display = "flex";
@@ -15375,33 +14956,20 @@ ${assigned.join("\n")}
         document.getElementById("modeSettingsModal").style.display = "none";
         window._modeSettingsPendingActivation = false;
 
+        if (type !== "emergency") return;
         if (pending) {
-          if (type === "emergency") {
-            if (!(await window.confirmDialog({
-              title: "הפעלת מצב חירום",
-              message: "הפעלת מצב חירום תאפס את הלוח הנוכחי. להמשיך?",
-              confirmText: "הפעל חירום",
-              danger: true,
-            }))) return;
-            window._activateEmergency(startVal, endVal);
-          } else {
-            window.currentSchedule.matalUnderstaff = true;
-            window.currentSchedule.matalUnderstaffStartDate = startVal || null;
-            window.currentSchedule.matalUnderstaffEndDate = endVal || null;
-            window.initSchedule();
-            window.updateMatalUnderstaffUI();
-            window.triggerUnsavedChanges();
-          }
+          if (!(await window.confirmDialog({
+            title: "הפעלת מצב חירום",
+            message: "הפעלת מצב חירום תאפס את הלוח הנוכחי. להמשיך?",
+            confirmText: "הפעל חירום",
+            danger: true,
+          }))) return;
+          window._activateEmergency(startVal, endVal);
         } else {
-          if (type === "emergency") {
-            window.currentSchedule.emergencyStartDate = startVal || null;
-            window.currentSchedule.emergencyEndDate = endVal || null;
-            const _sh = parseInt((document.getElementById("emergencyShiftHoursInput") || {}).value) || 24;
-            window.currentSchedule.emergencyShiftHours = _sh;
-          } else {
-            window.currentSchedule.matalUnderstaffStartDate = startVal || null;
-            window.currentSchedule.matalUnderstaffEndDate = endVal || null;
-          }
+          window.currentSchedule.emergencyStartDate = startVal || null;
+          window.currentSchedule.emergencyEndDate = endVal || null;
+          const _sh = parseInt((document.getElementById("emergencyShiftHoursInput") || {}).value) || 24;
+          window.currentSchedule.emergencyShiftHours = _sh;
           window.triggerUnsavedChanges();
         }
       };

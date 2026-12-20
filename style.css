@@ -913,6 +913,7 @@
       body.screenshot-mode .side-panel,
       body.screenshot-mode #staffSidebar,
       body.screenshot-mode #managerToolbar,
+      body.screenshot-mode #editModeBtn,
       body.screenshot-mode #weekNavBar,
       body.screenshot-mode #scheduleTip {
         display: none !important;
@@ -1122,6 +1123,102 @@
       .tb-label {
         display: none;
       }
+      /* קבוצות בסרגל — כפתורים קשורים יחד, עם כותרת קטנה וקו מפריד */
+      .tb-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        position: relative;
+        padding: 14px 8px 0;
+        border-inline-start: 1px solid var(--md-divider);
+      }
+      .tb-group:first-child {
+        border-inline-start: none;
+        padding-inline-start: 0;
+      }
+      .tb-group::before {
+        content: attr(data-g);
+        position: absolute;
+        top: 0;
+        inset-inline-start: 8px;
+        font-size: 0.66rem;
+        font-weight: 700;
+        color: var(--md-text-secondary);
+        white-space: nowrap;
+      }
+      .tb-group:first-child::before {
+        inset-inline-start: 0;
+      }
+      /* כלי הבנייה (השלמה/יצירה מחדש/סוגרי סופ"ש/טיוטות/מחיקה) — רק במצב עריכה */
+      body:not(.editing-on) #managerToolbar .tb-group-build {
+        display: none;
+      }
+      body.editing-on #managerToolbar .tb-group-build {
+        background: color-mix(in srgb, #dc2626 7%, transparent);
+        border-radius: 10px;
+        padding-bottom: 4px;
+      }
+
+      /* מתג מצב עריכה — ליד הכותרת, מחוץ לסרגל (הוא "מפעיל" את כלי הבנייה) */
+      .sched-title-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .sched-title-row h1 {
+        margin: 0;
+      }
+      .edit-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid var(--md-divider);
+        background: var(--md-surface, transparent);
+        color: var(--md-text);
+        border-radius: 999px;
+        padding: 5px 12px 5px 8px;
+        font-family: inherit;
+        font-size: 0.9rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+      .edit-switch .es-track {
+        position: relative;
+        width: 34px;
+        height: 18px;
+        border-radius: 999px;
+        background: var(--md-divider);
+        transition: background 0.15s ease;
+        flex: 0 0 auto;
+      }
+      .edit-switch .es-knob {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+        transition: right 0.15s ease;
+      }
+      .edit-switch.on {
+        border-color: #dc2626;
+        background: color-mix(in srgb, #dc2626 10%, transparent);
+        color: #dc2626;
+      }
+      .edit-switch.on .es-track {
+        background: #dc2626;
+      }
+      .edit-switch.on .es-knob {
+        right: 18px;
+      }
+      .edit-switch:focus:not(:focus-visible) {
+        outline: none;
+      }
       /* בנייד: רק הפעולות הרלוונטיות לעבודה מהטלפון, עם תווית במקום טולטיפ
          (ללחיצה ארוכה על אייקון זעיר אין ערך במגע), ובלי גלילה בסרגל. */
       @media (max-width: 1024px) {
@@ -1132,6 +1229,18 @@
         }
         #managerToolbar .tb-icon:not(.tb-keep-mobile) {
           display: none;
+        }
+        #managerToolbar .tb-group {
+          padding: 0;
+          border: none;
+          justify-content: center;
+        }
+        #managerToolbar .tb-group::before {
+          display: none;
+        }
+        /* בנייד כל כלי הבנייה הם למחשב — לא להציג קבוצה ריקה */
+        body.editing-on #managerToolbar .tb-group-build {
+          background: none;
         }
         /* סדר בנייד: הענקת חופש ראשונה */
         #managerToolbar .tb-first-mobile {

@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20261218e";
+        var BUILD = "20261220a";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -387,8 +387,6 @@
               : ["בוקר", "ערב", "לילה"];
             if (typeof window.updateEmergencyUI === "function")
               window.updateEmergencyUI();
-            if (typeof window.updateMatalUnderstaffUI === "function")
-              window.updateMatalUnderstaffUI();
 
             window.hasUnsavedChanges = false;
             if (typeof window._updateUnsavedIndicator === "function")
@@ -933,7 +931,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20261218e" />
+    <link rel="stylesheet" href="style.css?v=20261220a" />
   </head>
   <body>
     <div
@@ -1418,7 +1416,12 @@
             "
           >
             <div>
-              <h1>סידור עבודה שבועי</h1>
+              <div class="sched-title-row">
+                <h1>סידור עבודה שבועי</h1>
+                <button id="editModeBtn" class="edit-switch manager-only" type="button" aria-pressed="false" onclick="window.toggleEditMode()" title="היכנס למצב עריכה — גרירה, שיבוץ אוטומטי, סוגרי סופ&quot;ש, טיוטות">
+                  <span class="es-track"><span class="es-knob"></span></span><span class="es-text">✏️ עריכה</span>
+                </button>
+              </div>
               <p id="scheduleTip" style="margin: 0">
                 המערכת חכמה ומונעת טעויות של סופ"שים וימי מנוחה.
               </p>
@@ -1428,45 +1431,52 @@
               class="manager-only"
               style="display: flex; gap: 6px; flex-wrap: wrap"
             >
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #16a34a" onclick="window.commitChangesToCloud()" data-tip="שמור לענן">💾<span class="tb-label">שמור</span></button>
-              <button class="tb-icon tb-keep-mobile" id="editModeBtn" style="--tb-accent: #dc2626" onclick="window.toggleEditMode()" data-tip="עריכה ידנית (כבוי)">✏️<span class="tb-label">עריכה</span></button>
-              <button class="tb-icon tb-keep-mobile tb-first-mobile" style="--tb-accent: #0d9488" onclick="window.grantVacationDay()" data-tip="הענק יום חופש (חוסם שיבוץ ונספר במכסה)">🌴<span class="tb-label">חופש</span></button>
-              <button class="tb-icon" style="--tb-accent: var(--md-primary)" onclick="window.generate(true)" data-tip="השלם חוסרים בלוח">🧩</button>
-              <button class="tb-icon" style="--tb-accent: var(--md-secondary)" onclick="window.generate(false)" data-tip="צור לוח מחדש (דורס)">🔄</button>
-              <button class="tb-icon tb-keep-mobile" id="eveningToggleBtn" style="--tb-accent: #b45309" onclick="window.toggleEveningShift()" data-tip="מזער את משמרת ערב לשבוע הזה">🌆<span class="tb-label">ערב</span></button>
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #1db954" onclick="window.openWrapped()" data-tip="סיכום שנה (Wrapped) — כרגע רק אתה רואה">🎁<span class="tb-label">2026</span></button>
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #2563eb" onclick="window.openShiftSearch()" data-tip="חיפוש משמרת לפי תאריך, משמרת ומיקום">🔍<span class="tb-label">חיפוש</span></button>
-              <button class="tb-icon tb-keep-mobile" id="khamshushToggleBtn" style="--tb-accent: #15803d" onclick="window.toggleZiraKhamshush()" data-tip='סופ"ש זירה = חמשוש'>🏕️<span class="tb-label">חמשוש</span></button>
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #475569" onclick="window.openNoScheduleDialog()" data-tip="מי לא נכנס לשיבוץ האוטומטי (למשל נחפפים)">🚫<span class="tb-label">לא לשבץ</span></button>
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #9333ea" onclick="window.openSpecialStatusModal()" data-tip="סטטוס מיוחד (חופש/מחלה/לימודים)">🚩<span class="tb-label">סטטוס</span></button>
-              <button class="tb-icon" style="--tb-accent: #0d9488" onclick="window.suggestWeekendClosers()" data-tip="הצע סוגרי סופ&quot;ש (מי לא סגר הכי הרבה זמן)">🏖️</button>
-              <button class="tb-icon" style="--tb-accent: #0d9488" onclick="window.setWeekendClosers()" data-tip="קבע ונעל סוגרי סופ&quot;ש">🔒</button>
-              <button class="tb-icon" style="--tb-accent: #7c3aed" onclick="window.openAIScheduler()" data-tip="הצע לוח באמצעות AI">✨</button>
-              <button class="tb-icon tb-keep-mobile" style="--tb-accent: #7c3aed" onclick="window.exportScheduleImage()" data-tip="ייצא את הלוח כתמונה">🖼️<span class="tb-label">תמונה</span></button>
-              <button class="tb-icon" style="--tb-accent: #475569" onclick="window.toggleScreenshotMode()" data-tip="מסך נקי לצילום">📷</button>
-              <button class="tb-icon" style="--tb-accent: var(--md-text-secondary)" onclick="window.openDraftsModal()" data-tip="טיוטות לוח — שמירה וטעינה">🗂️</button>
-              <button class="tb-icon" style="--tb-accent: #b45309" onclick="window.openModeSettings('matal')" data-tip="הגדרות שעות משמרת 24 שעות">⚙️</button>
-              <button class="tb-icon" style="--tb-accent: var(--md-error)" onclick="window.clearScheduleWithPrompt()" data-tip="מחק את כל הלוח">🗑️</button>
-              <label
-                id="autoFillToggleLbl"
-                style="
-                  display: none;
-                  cursor: pointer;
-                  background: var(--md-bg);
-                  padding: 7px 12px;
-                  border: 1px solid var(--md-divider);
-                  border-radius: 10px;
-                  font-size: 0.8rem;
-                  font-weight: 500;
-                "
-              >
-                <input
-                  type="checkbox"
-                  id="autoFillToggle"
-                  checked
-                  style="margin: 0 0 0 6px; vertical-align: middle"
-                />השלמה אוטומטית
-              </label>
+              <!-- 👥 צוות: חופש / סטטוס / מי לא נכנס לשיבוץ -->
+              <div class="tb-group" data-g="👥 צוות">
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #0d9488" onclick="window.grantVacationDay()" data-tip="הענק יום חופש (חוסם שיבוץ ונספר במכסה)">🌴<span class="tb-label">חופש</span></button>
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #9333ea" onclick="window.openSpecialStatusModal()" data-tip="סטטוס מיוחד (חופש/מחלה/לימודים)">🚩<span class="tb-label">סטטוס</span></button>
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #475569" onclick="window.openNoScheduleDialog()" data-tip="מי לא נכנס לשיבוץ האוטומטי (למשל נחפפים)">🚫<span class="tb-label">לא לשבץ</span></button>
+              </div>
+              <!-- 📅 מבנה השבוע -->
+              <div class="tb-group" data-g="📅 השבוע">
+                <button class="tb-icon tb-keep-mobile" id="eveningToggleBtn" style="--tb-accent: #b45309" onclick="window.toggleEveningShift()" data-tip="מזער את משמרת ערב לשבוע הזה">🌆<span class="tb-label">ערב</span></button>
+                <button class="tb-icon tb-keep-mobile" id="khamshushToggleBtn" style="--tb-accent: #15803d" onclick="window.toggleZiraKhamshush()" data-tip="סופ&quot;ש זירה = חמשוש">🏕️<span class="tb-label">חמשוש</span></button>
+              </div>
+              <!-- 🔎 צפייה ושיתוף -->
+              <div class="tb-group" data-g="🔎 צפייה">
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #2563eb" onclick="window.openShiftSearch()" data-tip="חיפוש משמרת לפי תאריך, משמרת ומיקום">🔍<span class="tb-label">חיפוש</span></button>
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #7c3aed" onclick="window.exportScheduleImage()" data-tip="ייצא את הלוח כתמונה">🖼️<span class="tb-label">תמונה</span></button>
+                <button class="tb-icon" style="--tb-accent: #475569" onclick="window.toggleScreenshotMode()" data-tip="מסך נקי לצילום">📷</button>
+                <button class="tb-icon tb-keep-mobile" style="--tb-accent: #1db954" onclick="window.openWrapped()" data-tip="סיכום שנה (Wrapped)">🎁<span class="tb-label">2026</span></button>
+              </div>
+              <!-- 🛠️ בנייה — מופיע רק במצב עריכה (המתג ליד הכותרת) -->
+              <div class="tb-group tb-group-build" data-g="🛠️ בנייה">
+                <button class="tb-icon" style="--tb-accent: var(--md-primary)" onclick="window.generate(true)" data-tip="השלם חוסרים בלוח">🧩</button>
+                <button class="tb-icon" style="--tb-accent: var(--md-secondary)" onclick="window.generate(false)" data-tip="צור לוח מחדש (דורס)">🔄</button>
+                <button class="tb-icon" style="--tb-accent: #0d9488" onclick="window.setWeekendClosers()" data-tip="קבע ונעל סוגרי סופ&quot;ש">🔒</button>
+                <button class="tb-icon" style="--tb-accent: var(--md-text-secondary)" onclick="window.openDraftsModal()" data-tip="טיוטות לוח — שמירה וטעינה">🗂️</button>
+                <button class="tb-icon" style="--tb-accent: var(--md-error)" onclick="window.clearScheduleWithPrompt()" data-tip="מחק את כל הלוח">🗑️</button>
+                <label
+                  id="autoFillToggleLbl"
+                  style="
+                    display: none;
+                    cursor: pointer;
+                    background: var(--md-bg);
+                    padding: 7px 12px;
+                    border: 1px solid var(--md-divider);
+                    border-radius: 10px;
+                    font-size: 0.8rem;
+                    font-weight: 500;
+                  "
+                >
+                  <input
+                    type="checkbox"
+                    id="autoFillToggle"
+                    checked
+                    style="margin: 0 0 0 6px; vertical-align: middle"
+                  />השלמה אוטומטית
+                </label>
+              </div>
             </div>
           </div>
 
@@ -5144,201 +5154,6 @@
       </div>
     </div>
 
-    <!-- AI Schedule Modal -->
-    <div id="aiScheduleModal" class="modal">
-      <div class="modal-content" style="max-width: 620px">
-        <div
-          style="
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-            border-bottom: 1px solid var(--md-divider);
-            padding-bottom: 16px;
-          "
-        >
-          <h3
-            style="
-              margin: 0;
-              background: linear-gradient(135deg, #7c3aed, #4f46e5);
-              -webkit-background-clip: text;
-              background-clip: text;
-              -webkit-text-fill-color: transparent;
-            "
-          >
-            ✨ AI — הצעת לוח משמרות
-          </h3>
-          <button
-            onclick="
-              document.getElementById('aiScheduleModal').style.display = 'none'
-            "
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              font-size: 1.4rem;
-              color: var(--md-text-secondary);
-              line-height: 1;
-            "
-          >
-            ✕
-          </button>
-        </div>
-
-        <div id="aiKeySection">
-          <p
-            style="
-              color: var(--md-text-secondary);
-              font-size: 0.9rem;
-              margin-top: 0;
-            "
-          >
-            הזן <b>API key</b> מ-Anthropic — נשמר רק בדפדפן שלך, לא נשלח לשרת.
-          </p>
-          <div style="display: flex; gap: 8px; margin-bottom: 10px">
-            <input
-              type="password"
-              id="aiKeyInput"
-              placeholder="sk-ant-api03-..."
-              style="
-                flex: 1;
-                padding: 8px 12px;
-                border-radius: 8px;
-                border: 1px solid var(--md-divider);
-                font-size: 0.9rem;
-              "
-            />
-            <button
-              class="btn btn-contained"
-              style="background: #7c3aed; white-space: nowrap"
-              onclick="window.saveAIKey()"
-            >
-              שמור מפתח
-            </button>
-          </div>
-          <a
-            href="https://console.anthropic.com/settings/keys"
-            target="_blank"
-            style="font-size: 0.8rem; color: #7c3aed; text-decoration: none"
-            >📎 קבל API key בחינם מ-Anthropic ←</a
-          >
-        </div>
-
-        <div id="aiRunSection" style="display: none">
-          <p
-            style="
-              color: var(--md-text-secondary);
-              font-size: 0.85rem;
-              margin-top: 0;
-            "
-          >
-            Claude יקבל את רשימת העובדים, הכללים, האילוצים, והלוח הנוכחי — ויציע
-            לוח שבועי מאוזן.
-          </p>
-          <div
-            style="
-              display: flex;
-              gap: 8px;
-              margin-bottom: 16px;
-              flex-wrap: wrap;
-              align-items: center;
-            "
-          >
-            <button
-              class="btn btn-contained"
-              style="background: linear-gradient(135deg, #7c3aed, #4f46e5)"
-              onclick="window.generateAI()"
-            >
-              ✨ צור הצעה
-            </button>
-            <button
-              class="btn btn-outlined"
-              style="font-size: 0.8rem; padding: 6px 12px"
-              onclick="window.resetAIKey()"
-            >
-              🔑 החלף מפתח
-            </button>
-          </div>
-          <div
-            id="aiStatus"
-            style="
-              margin-bottom: 12px;
-              font-size: 0.9rem;
-              min-height: 22px;
-              color: var(--md-text-secondary);
-            "
-          ></div>
-          <pre
-            id="aiResult"
-            style="
-              display: none;
-              background: var(--md-bg);
-              border: 1px solid var(--md-divider);
-              border-radius: 8px;
-              padding: 12px;
-              font-size: 0.72rem;
-              max-height: 260px;
-              overflow-y: auto;
-              white-space: pre-wrap;
-              direction: ltr;
-              text-align: left;
-              color: #334155;
-            "
-          ></pre>
-          <div
-            id="aiApplyBar"
-            style="
-              display: none;
-              margin-top: 16px;
-              padding: 14px 16px;
-              background: #f0fdf4;
-              border-radius: 10px;
-              border: 1px solid #bbf7d0;
-            "
-          >
-            <p
-              style="
-                margin: 0 0 10px;
-                font-size: 0.85rem;
-                color: #166534;
-                font-weight: 600;
-              "
-            >
-              ✅ ההצעה מוכנה — בחר איך להחיל:
-            </p>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap">
-              <button
-                class="btn btn-contained"
-                style="background: #16a34a"
-                onclick="window.applyAISchedule(false)"
-              >
-                הוסף לקיים
-              </button>
-              <button
-                class="btn btn-contained"
-                style="background: #dc2626"
-                onclick="window.applyAISchedule(true)"
-              >
-                דרוס הכל
-              </button>
-              <button
-                class="btn btn-outlined"
-                onclick="
-                  document.getElementById('aiScheduleModal').style.display =
-                    'none'
-                "
-              >
-                ביטול
-              </button>
-            </div>
-            <p style="margin: 8px 0 0; font-size: 0.75rem; color: #166534">
-              "הוסף לקיים" — ממלא רק תאים ריקים. "דרוס הכל" — מחיק ומחליף מחדש.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- מחוון צף: יש שינויים שטרם נשמרו לענן (מנהל בלבד) -->
     <div id="unsavedBar" class="manager-only" role="status" aria-live="polite">
       <span>⚠️ יש שינויים שלא נשמרו</span>
@@ -5347,6 +5162,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20261218e"></script>
+    <script src="script.js?v=20261220a"></script>
   </body>
 </html>
