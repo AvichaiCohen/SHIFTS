@@ -4962,7 +4962,7 @@ ${assigned.join("\n")}
               ? list
                   .map((e) => {
                     const nm = window.escapeHtml(window._currentNameOf ? window._currentNameOf(e) : e.name || "");
-                    return `<span style="display:inline-block; background:var(--md-bg); border:1px solid var(--md-divider); border-radius:999px; padding:2px 10px; margin:2px; font-size:0.85rem;">${String(achId) === String(e.id) ? "👑 " : ""}${nm}${e.type ? ` <small style="color:var(--md-text-secondary);">${window.escapeHtml(e.type)}</small>` : ""}${e.note ? ` <small style="color:#ea580c;">(${window.escapeHtml(e.note)})</small>` : ""}</span>`;
+                    return `<span style="display:inline-block; background:var(--md-bg); border:1px solid var(--md-divider); border-radius:999px; padding:2px 10px; margin:2px; font-size:0.85rem;">${String(achId) === String(e.id) ? "👑 " : ""}${nm}${e.is24 ? " 🕐24ש" : ""}${e.type ? ` <small style="color:var(--md-text-secondary);">${window.escapeHtml(e.type)}</small>` : ""}${e.note ? ` <small style="color:#ea580c;">(${window.escapeHtml(e.note)})</small>` : ""}</span>`;
                   })
                   .join("")
               : `<i style="color:var(--md-error);">אף אחד לא משובץ</i>`;
@@ -5093,6 +5093,34 @@ ${assigned.join("\n")}
           delete window.currentSchedule.achmash[key];
         else window.currentSchedule.achmash[key] = empId;
         window.triggerUnsavedChanges(); // מרנדר מחדש את הלוח (הכתר יופיע/ייעלם)
+      };
+      // ===== 🕐 24ש לעובד בודד — רק לעובד/ים מסוימים במשמרת, לא לכל השבוע =====
+      // נשמר על רשומת העובד במשבצת (entry.is24) כמו ההערה — נוסע איתו
+      // בגרירה/החלפה ונמחק כשמוציאים אותו. משמעות: המשמרת שלו נמשכת 24 שעות
+      // מתחילתה → למחרת הוא "אחרי 24ש" (הערות, אזהרת שיבוץ, שיבוץ אוטומטי).
+      window._s24Badge = function () {
+        return `<span class="s24-badge" title="משמרת 24 שעות (לעובד הזה בלבד)">🕐 24ש</span>`;
+      };
+      window._worked24On = function (day, empId, sched) {
+        sched = sched || window.currentSchedule;
+        if (!day || !sched) return false;
+        return ["בוקר", "ערב", "לילה"].some((sh) =>
+          baseLocs.some((l) => {
+            const a = sched[`${day}-${sh}`] && sched[`${day}-${sh}`][l];
+            return Array.isArray(a) && a.some((x) => x && String(x.id) === String(empId) && x.is24 === true);
+          }),
+        );
+      };
+      window.toggleEmpShift24 = function (day, shift, loc, empId) {
+        if (!window.isEditMode) return;
+        const arr = window.currentSchedule[`${day}-${shift}`] && window.currentSchedule[`${day}-${shift}`][loc];
+        const entry = arr && arr.find((e) => String(e.id) === String(empId));
+        if (!entry) return;
+        if (entry.is24) delete entry.is24;
+        else entry.is24 = true;
+        if (typeof window.recomputeNotesFromSchedule === "function") window.recomputeNotesFromSchedule();
+        window.triggerUnsavedChanges();
+        window.toast(entry.is24 ? `🕐 ${entry.name} — משמרת 24 שעות (${day} ${shift})` : `${entry.name} — חזר/ה למשמרת רגילה`);
       };
       // כפתור "👑 אחמ"ש" — מדגיש את כל האחמ"שים ומעמעם את השאר (CSS בלבד).
       window.toggleAchmashHighlight = function () {
@@ -5460,6 +5488,7 @@ ${assigned.join("\n")}
         const id = String(emp.id);
         if (ps.night && ps.night.has(id)) return "night";
         if (ps.h24 && ps.h24.has(id)) return "h24";
+        if ((ps.d24m && ps.d24m.has(id)) || (ps.d24e && ps.d24e.has(id))) return "h24";
         return null;
       };
 
@@ -5508,7 +5537,7 @@ ${assigned.join("\n")}
               window.currentSchedule[`${prevDay}-24 שעות`][l] &&
               window.currentSchedule[`${prevDay}-24 שעות`][l].find((x) => x.id === emp.id),
           );
-          if (workedPrev24)
+          if (workedPrev24 || window._worked24On(prevDay, emp.id))
             warnings.push(`עבד/ה משמרת 24 שעות ביום ${prevDay} — נדרשת מנוחה`);
         }
 
@@ -7102,12 +7131,12 @@ ${assigned.join("\n")}
               }
               // אחרי 24ש — חירום או חוסר מת"ל
               const prev24Key = `${prevDay}-24 שעות`;
-              let workedPrev24 = (window.isEmergencyMode || (window.currentSchedule && window.currentSchedule.matalUnderstaff === true)) &&
+              let workedPrev24 = ((window.isEmergencyMode || (window.currentSchedule && window.currentSchedule.matalUnderstaff === true)) &&
                 window.currentSchedule[prev24Key] &&
                 (
                   (window.currentSchedule[prev24Key][LOC_MATAL] || []).find((e) => e.id === emp.id) ||
                   (window.currentSchedule[prev24Key][LOC_ZIRA] || []).find((e) => e.id === emp.id)
-                );
+                )) || window._worked24On(prevDay, emp.id);
               if (workedPrev24) {
                 resting.push({ emp, reason: "אחרי 24ש", icon: "😴" });
                 return;
@@ -7218,7 +7247,7 @@ ${assigned.join("\n")}
               )
                 workedPrevNight = true;
             });
-            if (workedPrevNight) return false;
+            if (workedPrevNight || window._worked24On(prevDay, e.id)) return false;
           }
           if (shift === "לילה" && nextDay) {
             let worksTomorrowMorning = false;
@@ -7310,7 +7339,7 @@ ${assigned.join("\n")}
               )
                 workedPrevNight = true;
             });
-            if (workedPrevNight) return false;
+            if (workedPrevNight || window._worked24On(prevDay, e.id)) return false;
           }
           if (day === "ראשון" && e.workedLastWeekend) return false;
           let empConst = e.constraints || [];
@@ -8756,13 +8785,16 @@ ${assigned.join("\n")}
           let val = "מנוחה";
           let color = "var(--md-text-secondary)";
           let foundLoc = null,
-            foundShift = null;
+            foundShift = null,
+            foundEmp24 = false;
           shiftsToCheck.forEach((s) => {
             baseLocs.forEach((loc) => {
               const arr = data[`${d}-${s}`] && data[`${d}-${s}`][loc];
-              if (arr && arr.find((e) => String(e.id) === String(me.id))) {
+              const _me = arr && arr.find((e) => String(e.id) === String(me.id));
+              if (_me) {
                 foundLoc = loc;
                 foundShift = s;
+                foundEmp24 = _me.is24 === true;
               }
             });
           });
@@ -8774,11 +8806,11 @@ ${assigned.join("\n")}
               ? `<div style="font-size:0.8rem; font-weight:normal; color:var(--md-text-secondary); margin-top:3px;">🔁 מחליף/ה אותך: <b style="color:var(--md-primary);">${window.escapeHtml(rel.names.join(", "))}</b> <small>(${window.escapeHtml(rel.shift)})</small></div>`
               : `<div style="font-size:0.8rem; font-weight:normal; color:var(--md-text-secondary); margin-top:3px;">🔁 מחליף/ה אותך: <i>טרם משובץ</i></div>`;
           if (foundShift) {
-            const is24 = window._isShift24h(foundLoc, foundShift);
+            const is24 = window._isShift24h(foundLoc, foundShift) || foundEmp24;
             val = `${foundShift}${is24 ? " 🕐24ש" : ""} · ${window.getLocName(foundLoc)}`;
             color = "#15803d";
             // משמרת שמסתיימת למחרת — לא מציגים כאן מחליף
-            if (!window._shiftEndsNextDay(foundLoc, foundShift))
+            if (!window._shiftEndsNextDay(foundLoc, foundShift) && !foundEmp24)
               reliefHtml = _relLine(window._reliefForDayShift(d, foundShift, foundLoc, data));
           } else {
             const specs = window.getSpecialsForDay
@@ -13691,6 +13723,8 @@ ${assigned.join("\n")}
                 )
               )
                 restingToday.push({ emp, reason: "אחרי 24ש", icon: "😴" });
+              else if (dIdx > 0 && window._worked24On(days[dIdx - 1], emp.id))
+                restingToday.push({ emp, reason: "אחרי 24ש", icon: "😴" });
               else if (isFullOff)
                 restingToday.push({ emp, reason: "יום חופש מלא", icon: "🌴" });
               else {
@@ -14319,7 +14353,7 @@ ${assigned.join("\n")}
                   window.currentSchedule[`${prevDay}-24 שעות`][l] &&
                   window.currentSchedule[`${prevDay}-24 שעות`][l].find((x) => x.id === e.id)
                 );
-                if (workedPrev24) return false;
+                if (workedPrev24 || window._worked24On(prevDay, e.id)) return false;
               }
               if (day === "ראשון" && e.workedLastWeekend) return false;
               return true;
@@ -14570,7 +14604,13 @@ ${assigned.join("\n")}
                     : _isAch
                       ? `<span title="אחמ״ש" style="margin-left:2px;">👑</span>`
                       : "";
-                html += `<span class="name-chip chip-${t.replace(/\s+/g, "-")}${isMe}${_isAch ? " is-achmash" : ""}" data-role="${e.type}" data-name="${e.name}" ${dragAttr}>${removeBtn}${noteBtn}${achEl}${lockIcon}${e.name}${extraNote}${warnIcon}</span>`;
+                const s24El =
+                  window.isEditMode && !window.isWorkerMode
+                    ? `<a class="s24-toggle${e.is24 ? " on" : ""}" onclick="window.toggleEmpShift24('${d}','${r.shift}','${safeLoc}',${e.id})" title="${e.is24 ? "בטל משמרת 24 שעות" : "סמן משמרת 24 שעות לעובד הזה"}">${e.is24 ? "🕐 24ש" : "24"}</a>`
+                    : e.is24
+                      ? window._s24Badge()
+                      : "";
+                html += `<span class="name-chip chip-${t.replace(/\s+/g, "-")}${isMe}${_isAch ? " is-achmash" : ""}" data-role="${e.type}" data-name="${e.name}" ${dragAttr}>${removeBtn}${noteBtn}${achEl}${lockIcon}${e.name}${s24El}${extraNote}${warnIcon}</span>`;
               });
             } else {
               html += `<span style="color:transparent;">.</span>`;
@@ -14851,8 +14891,14 @@ ${assigned.join("\n")}
                   : _mIsAch
                     ? `<span title="אחמ״ש" style="margin-right:4px;">👑</span>`
                     : "";
+              const mS24El =
+                window.isEditMode && !window.isWorkerMode
+                  ? `<span class="s24-toggle${emp.is24 ? " on" : ""}" style="margin-right:6px;" onclick="window.toggleEmpShift24('${d}','${r.shift}','${safeLoc}',${emp.id})" title="${emp.is24 ? "בטל משמרת 24 שעות" : "סמן משמרת 24 שעות"}">${emp.is24 ? "🕐 24ש" : "24"}</span>`
+                  : emp.is24
+                    ? window._s24Badge()
+                    : "";
               // הכוכב הוסר כאן
-              html += `<div class="mobile-emp-chip${isMe}${_mIsAch ? " is-achmash" : ""}" style="display:inline-flex; align-items:center; background:var(--md-bg); padding:10px 16px; margin:6px 4px; border-radius:20px; font-size:1rem; border:1px solid var(--md-divider); box-shadow:${chipShadow};">${window.isEditMode && !window.isWorkerMode ? `<span class="mobile-remove-btn" style="margin-right:12px; color:#ef4444; font-weight:bold; cursor:pointer; padding:2px 6px;" onclick="window.removeEmp('${d}','${r.shift}','${safeLoc}',${emp.id})">✕</span>` : ""}${swapBtn}${noteBtn}${mAchEl}${lockIcon}<span style="font-weight:500;">👤 ${emp.name}</span>${emp.note ? `<small style="color:var(--md-text-secondary); margin-right:4px;">(${window.escapeHtml(emp.note)})</small>` : ""}${mWarnIcon}</div>`;
+              html += `<div class="mobile-emp-chip${isMe}${_mIsAch ? " is-achmash" : ""}" style="display:inline-flex; align-items:center; background:var(--md-bg); padding:10px 16px; margin:6px 4px; border-radius:20px; font-size:1rem; border:1px solid var(--md-divider); box-shadow:${chipShadow};">${window.isEditMode && !window.isWorkerMode ? `<span class="mobile-remove-btn" style="margin-right:12px; color:#ef4444; font-weight:bold; cursor:pointer; padding:2px 6px;" onclick="window.removeEmp('${d}','${r.shift}','${safeLoc}',${emp.id})">✕</span>` : ""}${swapBtn}${noteBtn}${mAchEl}${lockIcon}<span style="font-weight:500;">👤 ${emp.name}</span>${mS24El}${emp.note ? `<small style="color:var(--md-text-secondary); margin-right:4px;">(${window.escapeHtml(emp.note)})</small>` : ""}${mWarnIcon}</div>`;
             });
           }
           if (window.isEditMode && !window.isWorkerMode) {

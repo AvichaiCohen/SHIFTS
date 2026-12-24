@@ -11,7 +11,7 @@
       // בדיקת גרסה — פותר מקרים שבהם נייד/PWA "תקוע" על גרסה ישנה מהמטמון (אין אפשרות "רענון קשיח" בנייד).
       // עדכון גרסה שאינו תואם ל-version.json (ללא מטמון) => ניווט מחדש עם query חדש, שעוקף את מטמון הדפדפן.
       (function () {
-        var BUILD = "20261220a";
+        var BUILD = "20261224a";
         var KEY = "app_build_seen_v1";
         function checkAppVersion(force) {
           try {
@@ -198,7 +198,8 @@
             const _prevSun = new Date(_sun);
             _prevSun.setDate(_prevSun.getDate() - 7);
             const _prevKey = window.getWeekDbKey(_prevSun);
-            [["night", "שבת-לילה"], ["h24", "שבת-24 שעות"]].forEach(([kind, slot]) => {
+            // d24 = מי שסומן "🕐 24ש" אישי במשמרת יום בשבת (בוקר/ערב) — נחשב כמו 24ש
+            [["night", "שבת-לילה"], ["h24", "שבת-24 שעות"], ["d24m", "שבת-בוקר"], ["d24e", "שבת-ערב"]].forEach(([kind, slot]) => {
               prevSatUnsubs.push(
                 onValue(ref(db, "schedules/" + _prevKey + "/" + slot), (snap) => {
                   if (!window._prevSatNight || window._prevSatNight.weekKey !== weekKey) return;
@@ -206,7 +207,9 @@
                   const v = snap.exists() ? snap.val() || {} : {};
                   Object.keys(v).forEach((loc) => {
                     const arr = Array.isArray(v[loc]) ? v[loc] : Object.values(v[loc] || {});
-                    arr.forEach((e) => { if (e && e.id != null) ids.add(String(e.id)); });
+                    arr.forEach((e) => {
+                      if (e && e.id != null && (kind === "night" || kind === "h24" || e.is24 === true)) ids.add(String(e.id));
+                    });
                   });
                   window._prevSatNight[kind] = ids;
                   if (
@@ -931,7 +934,7 @@
         }); // סוף authReady.then
       });
     </script>
-    <link rel="stylesheet" href="style.css?v=20261220a" />
+    <link rel="stylesheet" href="style.css?v=20261224a" />
   </head>
   <body>
     <div
@@ -5162,6 +5165,6 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="script.js?v=20261220a"></script>
+    <script src="script.js?v=20261224a"></script>
   </body>
 </html>
